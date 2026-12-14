@@ -109,13 +109,12 @@ def test_second_order_maml_gradient_matches_finite_differences(inner: str):
         learner = MAMLLearner(
             LinearTop(), 3, 2, CPU, inner=inner, inner_lr=0.5, inner_steps=2, second_order=True
         )
-        nn.init.normal_(learner.model.head.weight, std=0.5)
         s, q = torch.randn(4, 4), torch.randn(6, 4)
         sy, qy = torch.tensor([0, 0, 1, 1]), torch.tensor([0, 1, 0, 1, 0, 1])
         batch = [(s, sy, q, qy)]
         loss, _ = learner.outer_loss(batch)
         loss.backward()
-        param = learner.model.top.lin.weight
+        param = learner.top.lin.weight
         analytic = param.grad.clone()
         eps = 1e-6
         for idx in [(0, 0), (1, 2), (2, 3)]:
@@ -144,36 +143,37 @@ def test_first_order_maml_differs_from_second_order_and_equals_query_grad():
         learner = MAMLLearner(
             LinearTop(), 3, 2, CPU, inner="all", inner_lr=0.5, inner_steps=1, second_order=second
         )
-        nn.init.normal_(learner.model.head.weight, std=0.5)
         loss, _ = learner.outer_loss([(s, sy, q, qy)])
         loss.backward()
-        grads[second] = learner.model.top.lin.weight.grad.clone()
+        grads[second] = learner.top.lin.weight.grad.clone()
         if not second:
             # FOMAML: gradient of the query loss evaluated at the adapted parameters
             adapted = learner.adapt(s, sy, create_graph=False)
             adapted = {k: v.detach().requires_grad_(True) for k, v in adapted.items()}
-            out = torch.func.functional_call(learner.model, adapted, (q,))
-            F.cross_entropy(out, qy).backward()
+            F.cross_entropy(learner.logits(adapted, q), qy).backward()
             assert torch.allclose(grads[False], adapted["top.lin.weight"].grad, atol=1e-6)
     assert not torch.allclose(grads[True], grads[False], atol=1e-6)
 
 
-def test_maml_inner_loop_reduces_support_loss_and_predict_guards_way():
+def test_maml_inner_loop_reduces_support_loss_and_handles_any_way():
     x, y = make_clusters(4, 10, dim=4, sep=3.0)
     learner = MAMLLearner(LinearTop(), 3, 2, CPU, inner="all", inner_lr=0.5, inner_steps=5)
     ep = EpisodeSampler(y, 2, 5, 5, seed=0).sample()
     s, sy = x[ep.support_idx], ep.support_y
-    params = dict(learner.model.named_parameters())
-    before = F.cross_entropy(learner.model(s), sy).item()
+    before_params = {k: v.clone() for k, v in learner.top.state_dict().items()}
     adapted = learner.adapt(s, sy, create_graph=False)
-    after = F.cross_entropy(torch.func.functional_call(learner.model, adapted, (s,)), sy).item()
+    assert adapted["head.weight"].shape == (2, 3)
+    zero = {k: v * 0 if k.startswith("head") else v for k, v in adapted.items()}
+    zero.update({f"top.{k}": v for k, v in learner.top.named_parameters()})
+    before = F.cross_entropy(learner.logits(zero, s), sy).item()  # zero head: log(2)
+    after = F.cross_entropy(learner.logits(adapted, s), sy).item()
+    assert before == pytest.approx(np.log(2), rel=1e-5)
     assert after < before
-    assert all(
-        torch.equal(params[k], dict(learner.model.named_parameters())[k]) for k in params
-    )  # adaptation is functional
+    for k, v in learner.top.state_dict().items():  # adaptation is functional
+        assert torch.equal(v, before_params[k])
+    # zero-initialised head: one meta-trained learner serves any N-way episode
     ep3 = EpisodeSampler(y, 3, 2, 2, seed=0).sample()
-    with pytest.raises(ValueError, match="2-way"):
-        learner.predict(x, ep3, 3)
+    assert learner.predict(x, ep3, 3).shape == ep3.query_y.shape
 
 
 def test_nan_loss_is_detected():

@@ -10,5 +10,5 @@ methods: [protonet_frozen, linear_probe]
 n_way: [5]
 k_shot: [1, 5, 10]
 n_query: 5
-episodes: 600
+episodes: 300  # x3 seeds = 900 paired episodes per setting (cost: see EXPERIMENTS.md)
 seeds: [0, 1, 2]

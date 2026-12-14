@@ -118,3 +118,18 @@ def test_simclr_augment_shapes_and_range():
     assert out.shape == x.shape
     assert out.min() >= 0 and out.max() <= 1
     assert not torch.allclose(out, x)
+
+
+def test_within_group_episodes_stay_in_one_group():
+    labels = np.repeat(np.arange(9), 8)
+    groups = {c: ("a" if c < 4 else "b" if c < 8 else "c") for c in range(9)}
+    sampler = EpisodeSampler(labels, n_way=4, k_shot=2, n_query=2, seed=0, groups=groups)
+    seen = set()
+    for _ in range(30):
+        ep = sampler.sample()
+        g = {groups[c] for c in ep.classes}
+        assert len(g) == 1
+        seen |= g
+    assert seen == {"a", "b"}  # group "c" has only one class: never eligible for 4-way
+    with pytest.raises(ValueError, match="no group"):
+        EpisodeSampler(labels, n_way=5, k_shot=2, n_query=2, seed=0, groups=groups)

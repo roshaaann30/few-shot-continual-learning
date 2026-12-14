@@ -179,7 +179,7 @@ class ContinualLearner:
         dominant cause of forgetting is the head (old-class rows only receive "push away"
         gradients from new-class data). Old head rows are anchored like any other weight.
         """
-        params = {f"top.{n}": p for n, p in self.top.named_parameters()}
+        params: dict[str, torch.Tensor] = {f"top.{n}": p for n, p in self.top.named_parameters()}
         params["head.weight"] = self.head.weight
         return params
 

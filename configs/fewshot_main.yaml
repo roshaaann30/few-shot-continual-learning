@@ -1,5 +1,5 @@
 # Main few-shot study on MVTec AD novel categories (leather, metal_nut, screw, zipper).
-# 5-way {1,5,10}-shot and 10-way {1,5}-shot, 600 paired episodes per setting, 3 seeds.
+# 5-way {1,5,10}-shot and 10-way {1,5}-shot, 300 paired episodes per seed, 3 seeds; plus within-category 4-way episodes.
 kind: fewshot
 name: fewshot_main
 dataset: mvtec_ad
@@ -8,7 +8,7 @@ methods: [protonet_frozen, linear_probe, finetune, supervised_base, protonet_met
 n_way: [5, 10]
 k_shot: [1, 5, 10]
 n_query: 5
-episodes: 600
+episodes: 300  # x3 seeds = 900 paired episodes per setting (cost: see EXPERIMENTS.md)
 seeds: [0, 1, 2]
 meta:
   iterations: 1500
@@ -16,3 +16,6 @@ meta:
   val_episodes: 100
   train_shot: 5
   train_query: 3
+  # chosen on validation categories by scripts/tune_maml.py (results/tuning/maml_inner_lr.json)
+  maml_inner_lr: 0.01
+  maml_inner_lr_top: 0.0005

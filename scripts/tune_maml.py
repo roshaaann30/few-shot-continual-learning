@@ -27,6 +27,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--iterations", type=int, default=150)
     ap.add_argument("--second-order", action="store_true")
+    ap.add_argument("--head-lrs", type=float, nargs="+", default=[0.001, 0.003, 0.01, 0.03, 0.1])
+    ap.add_argument("--top-lrs", type=float, nargs="+", default=[1e-4, 5e-4, 2e-3])
     args = ap.parse_args()
     setup_logging("WARNING")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -35,7 +37,7 @@ def main() -> None:
     base_f, base_y = _pool(p, split.base, device)
     val_f, val_y = _pool(p, split.val, device)
     results = []
-    for lr_head, lr_top in itertools.product([0.001, 0.003, 0.01], [1e-4, 5e-4, 2e-3]):
+    for lr_head, lr_top in itertools.product(args.head_lrs, args.top_lrs):
         seed_everything(0)
         ml = MAMLLearner(
             p.bb.fresh_top(),

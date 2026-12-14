@@ -58,9 +58,12 @@ class FewShotConfig(_Strict):
     resolution: int = Field(224, ge=32)
     backbones: list[str]
     methods: list[FewShotMethod]
-    n_way: list[int] = [5]
+    n_way: list[int] = [5]  # mixed episodes (classes from any novel category)
     k_shot: list[int] = [1, 5, 10]
     n_query: int = Field(3, ge=1)
+    # Within-category episodes: all N classes are defect types of the same product (primary
+    # benchmark for fine-grained defect recognition). 0 disables them.
+    within_n_way: int = Field(4, ge=0)
     episodes: int = Field(600, ge=1)
     seeds: list[int] = [0, 1, 2]
     meta: MetaTrainConfig = MetaTrainConfig()

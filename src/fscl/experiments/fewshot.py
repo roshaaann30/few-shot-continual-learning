@@ -321,11 +321,19 @@ def _run_backbone(
         out["train"][str(seed)] = train_info
 
         seed_res: dict[str, Any] = {}
-        for n_way, k in itertools.product(cfg.n_way, cfg.k_shot):
+        groups = {i: c.split("/", 1)[0] for i, c in enumerate(p.class_names)}
+        settings: list[tuple[str, int, int, dict[int, str] | None]] = [
+            (f"{n}w{k}s", n, k, None) for n, k in itertools.product(cfg.n_way, cfg.k_shot)
+        ]
+        if cfg.within_n_way:
+            settings += [
+                (f"wc{cfg.within_n_way}w{k}s", cfg.within_n_way, k, groups) for k in cfg.k_shot
+            ]
+        for key, n_way, k, grp in settings:
             try:
-                sampler = EpisodeSampler(novel_y, n_way, k, cfg.n_query, seed=seed)
+                sampler = EpisodeSampler(novel_y, n_way, k, cfg.n_query, seed=seed, groups=grp)
             except ValueError as exc:
-                log.warning("skip %d-way %d-shot: %s", n_way, k, exc)
+                log.warning("skip %s: %s", key, exc)
                 continue
             episodes = [sampler.sample() for _ in range(cfg.episodes)]
             predictors: dict[str, Predictor] = {}
@@ -344,9 +352,8 @@ def _run_backbone(
                     predictors[m] = _finetune_predictor(
                         p.bb.top, novel_f, device, *ft_choice, cfg.finetune.lr_head
                     )
-                elif m in maml_learners and n_way == maml_learners[m].n_way:
+                elif m in maml_learners:
                     predictors[m] = _maml_predictor(maml_learners[m], novel_f)
-            key = f"{n_way}w{k}s"
             seed_res[key] = {}
             for m, predict in predictors.items():
                 timer = Timer()

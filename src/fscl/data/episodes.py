@@ -31,7 +31,13 @@ class EpisodeSampler:
     """
 
     def __init__(
-        self, labels: np.ndarray | torch.Tensor, n_way: int, k_shot: int, n_query: int, seed: int
+        self,
+        labels: np.ndarray | torch.Tensor,
+        n_way: int,
+        k_shot: int,
+        n_query: int,
+        seed: int,
+        groups: dict[int, str] | None = None,
     ) -> None:
         labels_np = labels.numpy() if isinstance(labels, torch.Tensor) else np.asarray(labels)
         if n_way < 2 or k_shot < 1 or n_query < 1:
@@ -46,10 +52,25 @@ class EpisodeSampler:
                 f"only {len(self.eligible)} classes have >= {k_shot + n_query} "
                 f"examples; cannot sample {n_way}-way episodes"
             )
+        # Within-group mode: all N classes of an episode share a group (e.g. the same MVTec
+        # product), so the episode tests fine-grained defect discrimination, not product
+        # recognition. ``groups`` maps class label -> group name.
+        self.group_pools: list[list[int]] | None = None
+        if groups is not None:
+            by_group: dict[str, list[int]] = {}
+            for c in self.eligible:
+                by_group.setdefault(groups[c], []).append(c)
+            self.group_pools = [v for _, v in sorted(by_group.items()) if len(v) >= n_way]
+            if not self.group_pools:
+                raise ValueError(f"no group has {n_way} eligible classes")
         self.rng = np.random.default_rng(seed)
 
     def sample(self) -> Episode:
-        classes = self.rng.choice(self.eligible, size=self.n_way, replace=False)
+        if self.group_pools is not None:
+            pool = self.group_pools[int(self.rng.integers(len(self.group_pools)))]
+            classes = self.rng.choice(pool, size=self.n_way, replace=False)
+        else:
+            classes = self.rng.choice(self.eligible, size=self.n_way, replace=False)
         s_idx, s_y, q_idx, q_y = [], [], [], []
         for local, c in enumerate(classes):
             picked = self.rng.choice(

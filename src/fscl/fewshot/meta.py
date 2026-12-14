@@ -14,9 +14,9 @@ MAML (Finn et al., 2017) is implemented exactly, with ``torch.func.functional_ca
   (``create_graph=True``); ``False`` gives first-order MAML (FOMAML), where the inner
   gradients are treated as constants.
 
-The head initialisation ``W0, b0`` is meta-learned as in the original MAML. Because
-episode labels are randomly permuted, the learned head init carries no class identity;
-this is a known weakness of vanilla MAML in N-way classification and is reported.
+Adaptation (documented deviation from vanilla MAML): the linear head is zero-initialised
+for every episode instead of meta-learned (Kao et al., 2022), so one meta-trained model
+serves any N-way setting; the inner/outer loops are otherwise exactly MAML.
 """
 
 from __future__ import annotations
@@ -102,21 +102,15 @@ class ProtoNetLearner:
         return squared_euclidean_logits(q_emb, compute_prototypes(s_emb, sy, n_way)).argmax(1)
 
 
-class MAMLModel(nn.Module):
-    """Feature module followed by a linear N-way head."""
-
-    def __init__(self, top: nn.Module, feature_dim: int, n_way: int) -> None:
-        super().__init__()
-        self.top = top
-        self.head = nn.Linear(feature_dim, n_way)
-        nn.init.zeros_(self.head.weight)
-        nn.init.zeros_(self.head.bias)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.head(self.top(x))
-
-
 class MAMLLearner:
+    """MAML / FOMAML / ANIL over ``top`` with a per-episode zero-initialised linear head.
+
+    The head is *not* meta-learned: every episode starts from ``W = 0, b = 0`` of shape
+    ``[n_way, d]`` (the "zeroing trick", Kao et al., 2022). Under random label permutation a
+    meta-learned head initialisation carries no class information, and zeroing makes the
+    learner usable for any N. All meta-learned parameters are in ``top``.
+    """
+
     def __init__(
         self,
         top: nn.Module,
@@ -134,37 +128,48 @@ class MAMLLearner:
     ) -> None:
         if inner not in ("all", "head"):
             raise ValueError("inner must be 'all' or 'head'")
-        self.model = MAMLModel(top, feature_dim, n_way).to(device)
-        self.device, self.n_way = device, n_way
+        self.top = top.to(device)
+        self.feature_dim = feature_dim
+        self.device, self.n_way = device, n_way  # n_way used for meta-training episodes
         self.inner, self.inner_lr, self.inner_steps = inner, inner_lr, inner_steps
         # Pretrained conv weights need a much smaller inner step than the zero-initialised
         # head; one shared step size made second-order MAML diverge on layer4.
         self.inner_lr_top = inner_lr if inner_lr_top is None else inner_lr_top
         self.max_grad_norm = max_grad_norm
         self.second_order, self.meta_batch = second_order, meta_batch
-        self.opt = torch.optim.Adam(self.model.parameters(), lr=outer_lr)
-        self.buffers = dict(self.model.named_buffers())
+        self.opt = torch.optim.Adam(self.top.parameters(), lr=outer_lr)
+        self.buffers = dict(self.top.named_buffers())
 
-    def _inner_names(self) -> list[str]:
-        names = [n for n, _ in self.model.named_parameters()]
-        return names if self.inner == "all" else [n for n in names if n.startswith("head.")]
+    @property
+    def model(self) -> nn.Module:
+        """The meta-learned module (for checkpointing / state selection)."""
+        return self.top
+
+    def logits(self, params: dict[str, torch.Tensor], x: torch.Tensor) -> torch.Tensor:
+        top_params = {k[4:]: v for k, v in params.items() if k.startswith("top.")}
+        feats = functional_call(self.top, {**top_params, **self.buffers}, (x,))
+        return F.linear(feats, params["head.weight"], params["head.bias"])
 
     def adapt(
-        self, s: torch.Tensor, sy: torch.Tensor, create_graph: bool
+        self, s: torch.Tensor, sy: torch.Tensor, create_graph: bool, n_way: int | None = None
     ) -> dict[str, torch.Tensor]:
         """Inner loop. Returns adapted parameters (a differentiable function of theta)."""
-        params: dict[str, torch.Tensor] = dict(self.model.named_parameters())
-        names = self._inner_names()
+        n = n_way if n_way is not None else int(sy.max()) + 1
+        params: dict[str, torch.Tensor] = {f"top.{k}": v for k, v in self.top.named_parameters()}
+        params["head.weight"] = torch.zeros(
+            n, self.feature_dim, device=s.device, requires_grad=True
+        )
+        params["head.bias"] = torch.zeros(n, device=s.device, requires_grad=True)
+        names = list(params) if self.inner == "all" else ["head.weight", "head.bias"]
         for _ in range(self.inner_steps):
-            logits = functional_call(self.model, ({**params, **self.buffers}), (s,))
-            loss = F.cross_entropy(logits, sy)
-            grads = torch.autograd.grad(loss, [params[n] for n in names], create_graph=create_graph)
+            loss = F.cross_entropy(self.logits(params, s), sy)
+            grads = torch.autograd.grad(loss, [params[k] for k in names], create_graph=create_graph)
             params = {**params}
-            for n, g in zip(names, grads, strict=True):
+            for k, g in zip(names, grads, strict=True):
                 if not create_graph:
                     g = g.detach()
-                lr = self.inner_lr if n.startswith("head.") else self.inner_lr_top
-                params[n] = params[n] - lr * g
+                lr = self.inner_lr if k.startswith("head.") else self.inner_lr_top
+                params[k] = params[k] - lr * g
         return params
 
     def outer_loss(
@@ -174,34 +179,32 @@ class MAMLLearner:
         accs = []
         for s, sy, q, qy in episodes:
             adapted = self.adapt(s, sy, create_graph=self.second_order)
-            logits = functional_call(self.model, ({**adapted, **self.buffers}), (q,))
+            logits = self.logits(adapted, q)
             total = total + F.cross_entropy(logits, qy)
             accs.append(float((logits.argmax(1) == qy).float().mean()))
         return total / len(episodes), float(np.mean(accs))
 
     def train_step(self, feats: torch.Tensor, sampler: EpisodeSampler) -> tuple[float, float]:
-        self.model.train()
-        set_bn_eval(self.model)
+        self.top.train()
+        set_bn_eval(self.top)
         batch = [_gather(feats, sampler.sample(), self.device) for _ in range(self.meta_batch)]
         loss, acc = self.outer_loss(batch)
         if not torch.isfinite(loss):
             raise FloatingPointError("non-finite MAML outer loss")
         self.opt.zero_grad()
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_grad_norm)
+        torch.nn.utils.clip_grad_norm_(self.top.parameters(), self.max_grad_norm)
         self.opt.step()
         return float(loss), acc
 
     def predict(self, feats: torch.Tensor, ep: Episode, n_way: int) -> torch.Tensor:
-        if n_way != self.n_way:
-            raise ValueError(f"MAML head was meta-trained for {self.n_way}-way")
-        self.model.eval()
+        self.top.eval()
         s, sy, q, _ = _gather(feats, ep, self.device)
         with torch.enable_grad():
-            adapted = self.adapt(s, sy, create_graph=False)
+            adapted = self.adapt(s, sy, create_graph=False, n_way=n_way)
         with torch.no_grad():
             adapted = {k: v.detach() for k, v in adapted.items()}
-            return functional_call(self.model, ({**adapted, **self.buffers}), (q,)).argmax(1)
+            return self.logits(adapted, q).argmax(1)
 
 
 def episodic_accuracy(
