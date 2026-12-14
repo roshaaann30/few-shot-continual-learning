@@ -1,0 +1,18 @@
+# Main few-shot study on MVTec AD novel categories (leather, metal_nut, screw, zipper).
+# 5-way {1,5,10}-shot and 10-way {1,5}-shot, 600 paired episodes per setting, 3 seeds.
+kind: fewshot
+name: fewshot_main
+dataset: mvtec_ad
+backbones: [resnet18_imagenet]
+methods: [protonet_frozen, linear_probe, finetune, supervised_base, protonet_meta, maml, fomaml, anil]
+n_way: [5, 10]
+k_shot: [1, 5, 10]
+n_query: 5
+episodes: 600
+seeds: [0, 1, 2]
+meta:
+  iterations: 1500
+  val_every: 250
+  val_episodes: 100
+  train_shot: 5
+  train_query: 3

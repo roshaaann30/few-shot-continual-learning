@@ -1,0 +1,14 @@
+# Main continual study: few-shot class-incremental MVTec AD (5 sessions, 27 defect types).
+kind: continual
+name: continual_mvtec
+dataset: mvtec_ad
+protocol: mvtec_fscil
+shots: 5
+strategies: [ncm, finetune, replay, ewc, lwf, replay_ewc]
+include_joint: true
+include_adaptive: true
+selector_sim_sequences: 40
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+steps: 60
+memory_per_class: 2
+ewc_lambda: 100.0

@@ -1,0 +1,10 @@
+# In-domain SimCLR continued pre-training on unlabelled MVTec base-category images.
+kind: ssl
+name: simclr_base
+dataset: mvtec_ad
+epochs: 100
+batch_size: 64
+lr: 3.0e-4
+temperature: 0.2
+resolution: 160
+seed: 0

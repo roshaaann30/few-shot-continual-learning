@@ -1,0 +1,83 @@
+# Engineering decisions
+
+Each entry: decision, alternatives considered, reason. Ordered by impact.
+
+## D1. Starting point: empty repository
+No pre-existing code was available (the owner chose "start from scratch"); the audit phase therefore
+consisted of an environment audit: Windows 11, i5-12450H, 16 GB RAM, RTX 2050 **4 GB VRAM**,
+CUDA driver 621 (CUDA 12.x), Python 3.12 (via uv), 73 GB free disk.
+
+## D2. Datasets
+* **MVTec AD, anomalous test images only (73 defect types, 1,258 images)** is the primary
+  benchmark. Classes = (category, defect type). This is naturally a few-shot problem
+  (8–30 images per class) and its 15 categories give a principled unit for leakage-free
+  base/val/novel splitting. Normal ("good") images are not used: the research question is
+  *which defect* (recognition), not *whether a defect* (anomaly detection).
+  Source: Hugging Face mirror `foersben/mvtec-ad`, pinned to revision `c75b3961…` (licence
+  CC BY-NC-SA 4.0 permits redistribution with attribution, non-commercial). The official
+  MVTec download requires accepting terms on mvtec.com, which an automated agent must not do.
+* **NEU-CLS** (6 steel defect classes × 300) supports a second, cross-domain continual
+  protocol with enough test images per class for low-variance estimates.
+* Rejected: Omniglot/miniImageNet/CIFAR-100. They would answer generic few-shot questions,
+  not the industrial one, and would multiply compute without strengthening the core claim.
+
+## D3. Fixed frozen trunk + tunable `layer4`
+With 4 GB VRAM, back-propagating through the full ResNet-18 for thousands of episodes,
+second-order MAML and dozens of continual runs is not feasible. The trunk (stem→layer3) is
+frozen; its 256×14×14 output is cached once per image (fp16, ~100 KB/image). Every method that
+adapts the representation (fine-tuning, ProtoNet/MAML meta-training, supervised transfer,
+continual strategies) adapts **the same `layer4` block (8.4 M of 11.7 M parameters)**, so
+comparisons are fair. Cost: no pixel-level augmentation during adaptation. ViT backbones are
+evaluated as frozen extractors only.
+
+## D4. BatchNorm statistics frozen during adaptation
+Support sets of 5–50 images yield meaningless batch statistics; all adaptation runs BN in
+eval mode (`set_bn_eval`). This also makes MAML's `functional_call` stateless.
+
+## D5. MAML variants
+Exact second-order MAML (inner loop over `layer4` + head), first-order MAML and ANIL
+(inner loop over the head only) share one implementation (`torch.func.functional_call`).
+Gradient correctness is verified against central finite differences in float64
+(`tests/test_fewshot.py`). Meta-training uses 5-way 5-shot episodes; other shot counts are
+evaluated with the 5-shot-trained model (documented; avoids 3× training cost).
+
+## D6. Model selection only on validation categories
+Checkpoints (meta-training, supervised transfer) and fine-tuning hyper-parameters are chosen
+on episodes from the validation categories (toothbrush, wood). Novel categories (leather,
+metal_nut, screw, zipper) are only used for final evaluation. Every method sees the **same
+600 episodes** per (seed, N, K) → paired comparisons.
+
+## D7. Continual protocol: few-shot class-incremental, single head
+Industrially, new product lines with new defect types arrive over time, each with few labelled
+examples, and the deployed model must recognise *all* defect types without being told the
+product (class-incremental). Task-incremental evaluation would be unrealistically easy.
+Sessions: [val categories] → leather → metal_nut → screw → zipper (order permuted per seed).
+Base categories are reserved for learning the representation and the strategy selector, so
+**no learned component has seen any evaluation category**.
+
+## D8. One learner state, interchangeable strategies
+`ContinualLearner` keeps one state (layer4, growing cosine head, exemplar buffer, online-EWC
+Fisher). Strategies differ only in how a session updates it. This is what makes per-session
+adaptive strategy selection possible and keeps fixed-strategy baselines identical in every
+other respect (same imprinting, steps, learning rates, buffer budget).
+
+## D9. Adaptive selector = meta-learned gain regressor, not rules
+Hand-written if/else rules were rejected. The selector regresses each strategy's accuracy
+gain over prototype-only updating from 7 meta-features, trained by *branching simulations*
+on base categories. It is compared against every fixed strategy, a random selector and a
+greedy hindsight oracle (upper bound of any one-step selector).
+
+## D10. Persistence: JSON records + SQLite/PostgreSQL
+JSON run records (`results/runs`) are the source of truth (diffable, versioned, consumed by
+the report generator). The relational DB (SQLite locally, PostgreSQL in Docker) indexes them
+for the API's cross-run queries; Alembic manages the schema. MLflow (local file store) is the
+browsable tracker; it is optional at runtime so tracking can never break an experiment.
+
+## D11. Data outside the repository
+Raw data and caches live in `FSCL_DATA_DIR` (default `~/fscl-data`). Besides keeping Git
+clean, this is required on Windows, where deep repository paths exceed MAX_PATH.
+
+## D12. SimCLR for in-domain SSL
+The unlabelled in-domain pool is ~0.8 k images. MoCo's queue and BYOL's long schedules bring
+little at this scale; SimCLR (from ImageNet init, 160 px, batch 64, AMP) fits in 4 GB.
+DINO ViT-S/16 vs DeiT-S/16 gives an architecture-matched off-the-shelf SSL comparison.

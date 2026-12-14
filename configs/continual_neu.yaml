@@ -1,0 +1,14 @@
+# Cross-domain check: NEU-CLS steel defects, 3 sessions x 2 classes, 5 shots/class.
+# The adaptive selector is trained on MVTec base categories only (policy transfer).
+kind: continual
+name: continual_neu
+dataset: neu_cls
+protocol: neu_cil
+shots: 5
+min_test: 50
+strategies: [ncm, finetune, replay, ewc, lwf, replay_ewc]
+include_joint: true
+include_adaptive: true
+selector_sim_sequences: 40
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+steps: 60

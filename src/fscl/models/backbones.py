@@ -1,0 +1,167 @@
+"""Feature extractors, split into a frozen trunk and an (optionally) tunable top block.
+
+Compute budget (4 GB VRAM) drives one design decision used throughout the project: for
+ResNet-18 the trunk (stem..layer3) is always frozen and its output ``[256, 14, 14]`` is
+cached once per image; only ``layer4`` (8.4M of 11.2M parameters) is ever updated by
+fine-tuning, meta-learning or continual learning. This makes hundreds of episodes and
+continual runs feasible while still adapting the representation. ViT backbones are used
+as frozen feature extractors only.
+
+Backbone ids
+------------
+``resnet18_imagenet``  torchvision ImageNet-1k supervised weights
+``resnet18_random``    random initialisation (lower-bound control)
+``resnet18_simclr``    ImageNet init + in-domain SimCLR (trained by ``fscl ssl``)
+``vits16_deit``        DeiT-S/16, supervised ImageNet-1k (timm)
+``vits16_dino``        ViT-S/16, DINO self-supervised on ImageNet-1k (no labels)
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import torch
+from torch import nn
+
+from fscl.data.images import Normalize
+from fscl.utils import artifacts_dir, data_dir
+
+log = logging.getLogger(__name__)
+
+BACKBONES = (
+    "resnet18_imagenet",
+    "resnet18_random",
+    "resnet18_simclr",
+    "vits16_deit",
+    "vits16_dino",
+)
+DINO_VITS16_URL = (
+    "https://dl.fbaipublicfiles.com/dino/dino_deitsmall16_pretrain/dino_deitsmall16_pretrain.pth"
+)
+
+
+def simclr_checkpoint_path() -> Path:
+    return artifacts_dir() / "ssl" / "resnet18_simclr.pt"
+
+
+@dataclass
+class SplitBackbone:
+    """``trunk`` (frozen, cached) followed by ``top`` (tunable, maps trunk output -> R^d)."""
+
+    name: str
+    trunk: nn.Module
+    top: nn.Module
+    feature_dim: int
+    tunable: bool
+
+    def fresh_top(self) -> nn.Module:
+        return copy.deepcopy(self.top)
+
+
+class _ResNetTrunk(nn.Module):
+    def __init__(self, net: nn.Module) -> None:
+        super().__init__()
+        self.norm = Normalize()
+        self.body = nn.Sequential(
+            *(
+                cast(nn.Module, getattr(net, n))
+                for n in ("conv1", "bn1", "relu", "maxpool", "layer1", "layer2", "layer3")
+            )
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.body(self.norm(x))
+
+
+class _ResNetTop(nn.Module):
+    def __init__(self, layer4: nn.Module) -> None:
+        super().__init__()
+        self.layer4 = layer4
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.flatten(nn.functional.adaptive_avg_pool2d(self.layer4(x), 1), 1)
+
+
+class _ViTTrunk(nn.Module):
+    def __init__(self, vit: nn.Module) -> None:
+        super().__init__()
+        self.norm = Normalize()
+        self.vit = vit
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return cast(torch.Tensor, self.vit(self.norm(x)))
+
+
+def _resnet18(weights: str | None) -> nn.Module:
+    from torchvision.models import ResNet18_Weights, resnet18
+
+    return resnet18(weights=ResNet18_Weights.IMAGENET1K_V1 if weights == "imagenet" else None)
+
+
+def build_backbone(name: str) -> SplitBackbone:
+    if name not in BACKBONES:
+        raise ValueError(f"unknown backbone {name!r}; choose from {BACKBONES}")
+    torch.hub.set_dir(str(data_dir() / "hub"))
+    if name.startswith("resnet18"):
+        net = _resnet18("imagenet" if name != "resnet18_random" else None)
+        if name == "resnet18_simclr":
+            ckpt = simclr_checkpoint_path()
+            if not ckpt.exists():
+                raise FileNotFoundError(f"{ckpt} missing; run `fscl ssl` first")
+            state = torch.load(ckpt, map_location="cpu", weights_only=True)
+            missing, unexpected = net.load_state_dict(state["backbone"], strict=False)
+            if [k for k in missing if not k.startswith("fc.")] or unexpected:
+                raise RuntimeError(f"SimCLR checkpoint mismatch: {missing} {unexpected}")
+        return SplitBackbone(
+            name, _ResNetTrunk(net), _ResNetTop(cast(nn.Module, net.layer4)), 512, True
+        )
+
+    import timm
+
+    if name == "vits16_deit":
+        vit = timm.create_model("deit_small_patch16_224.fb_in1k", pretrained=True, num_classes=0)
+    else:
+        vit = timm.create_model("vit_small_patch16_224", pretrained=False, num_classes=0)
+        state = torch.hub.load_state_dict_from_url(
+            DINO_VITS16_URL, map_location="cpu", weights_only=True
+        )
+        vit.load_state_dict(state, strict=True)
+    return SplitBackbone(name, _ViTTrunk(vit), nn.Identity(), 384, False)
+
+
+@torch.no_grad()
+def compute_trunk_features(
+    bb: SplitBackbone, images: torch.Tensor, device: torch.device, batch_size: int = 64
+) -> torch.Tensor:
+    """Run the frozen trunk over uint8 images; returns fp16 features on CPU."""
+    trunk = bb.trunk.to(device).eval()
+    out = []
+    for i in range(0, len(images), batch_size):
+        x = images[i : i + batch_size].to(device, non_blocking=True)
+        with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
+            out.append(trunk(x).half().cpu())
+    trunk.cpu()
+    return torch.cat(out)
+
+
+def cached_trunk_features(
+    bb: SplitBackbone, images: torch.Tensor, dataset_key: str, device: torch.device
+) -> torch.Tensor:
+    """Trunk features cached on disk, keyed by dataset fingerprint and backbone weights."""
+    h = hashlib.sha256()
+    for k, v in sorted(bb.trunk.state_dict().items()):
+        h.update(k.encode())
+        h.update(v.float().sum().item().hex().encode())
+    path = data_dir() / "cache" / f"trunk_{dataset_key}_{bb.name}_{h.hexdigest()[:10]}.pt"
+    if path.exists():
+        return torch.load(path, weights_only=True)
+    log.info("computing %s trunk features for %s", bb.name, dataset_key)
+    feats = compute_trunk_features(bb, images, device)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(feats, path)
+    return feats
