@@ -213,3 +213,15 @@ def test_job_lifecycle_reports_failure(client: TestClient):
     assert status["status"] == "failed"
     assert "not found" in status["error"]
     assert json.dumps(status)
+
+
+def test_second_experiment_rejected_while_one_is_active(client: TestClient):
+    """Only one queued/running job at a time: the GPU is a single shared resource."""
+    from fscl.db.models import JobRow
+    from fscl.db.session import session_scope
+
+    with session_scope() as db:
+        db.add(JobRow(config_name="tiny_continual", status="running"))
+    r = client.post("/experiments", json={"config": "tiny_continual"})
+    assert r.status_code == 409
+    assert "queued or running" in r.json()["detail"]

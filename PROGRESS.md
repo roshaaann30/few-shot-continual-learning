@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-14 (session 1)_
+_Last updated: 2026-12-14 (session 1, evening)_
 
 ## Done (verified)
 - Environment audit; empty-repo start (ENGINEERING_DECISIONS D1).
