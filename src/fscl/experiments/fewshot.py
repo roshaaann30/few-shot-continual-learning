@@ -45,10 +45,12 @@ log = logging.getLogger(__name__)
 Predictor = Callable[[Episode], torch.Tensor]
 
 
-def _pool(p: Prepared, classes: tuple[str, ...]) -> tuple[torch.Tensor, np.ndarray]:
+def _pool(
+    p: Prepared, classes: tuple[str, ...], device: torch.device
+) -> tuple[torch.Tensor, np.ndarray]:
     wanted = {p.class_names.index(c) for c in classes}
     idx = np.flatnonzero(np.isin(p.labels, list(wanted)))
-    return p.feats[torch.as_tensor(idx)], p.labels[idx]
+    return p.feats[torch.as_tensor(idx)].to(device), p.labels[idx]
 
 
 def _frozen_predictor(
@@ -181,9 +183,9 @@ def _run_backbone(
     tracker: Tracker,
     record: RunRecord,
 ) -> dict[str, Any]:
-    base_f, base_y = _pool(p, split.base)
-    val_f, val_y = _pool(p, split.val)
-    novel_f, novel_y = _pool(p, split.novel)
+    base_f, base_y = _pool(p, split.base, device)
+    val_f, val_y = _pool(p, split.val, device)
+    novel_f, novel_y = _pool(p, split.novel, device)
     methods = [m for m in cfg.methods if p.bb.tunable or m not in TUNABLE_METHODS]
     out: dict[str, Any] = {"methods": methods, "seeds": {}, "train": {}}
     val_way = min(5, len(np.unique(val_y)))

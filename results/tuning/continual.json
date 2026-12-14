@@ -1,0 +1,129 @@
+{
+ "seeds": [
+  100,
+  101,
+  102
+ ],
+ "stage1": [
+  {
+   "steps": 30,
+   "lr_top": 0.0001,
+   "replay_final_acc": 0.5341217400929937
+  },
+  {
+   "steps": 30,
+   "lr_top": 0.001,
+   "replay_final_acc": 0.431782798908903
+  },
+  {
+   "steps": 60,
+   "lr_top": 0.0001,
+   "replay_final_acc": 0.5288729539755694
+  },
+  {
+   "steps": 60,
+   "lr_top": 0.001,
+   "replay_final_acc": 0.47618880252385454
+  },
+  {
+   "steps": 120,
+   "lr_top": 0.0001,
+   "replay_final_acc": 0.5133700914875056
+  },
+  {
+   "steps": 120,
+   "lr_top": 0.001,
+   "replay_final_acc": 0.48789405259274493
+  }
+ ],
+ "budget": {
+  "steps": 30,
+  "lr_top": 0.0001,
+  "replay_final_acc": 0.5341217400929937
+ },
+ "lwf": [
+  {
+   "lwf_alpha": 0.5,
+   "final_acc": 0.13793069940906752
+  },
+  {
+   "lwf_alpha": 1.0,
+   "final_acc": 0.11173184762658928
+  },
+  {
+   "lwf_alpha": 2.0,
+   "final_acc": 0.18153861800556484
+  },
+  {
+   "lwf_alpha": 5.0,
+   "final_acc": 0.1644633670278686
+  }
+ ],
+ "selected": {
+  "steps": 30,
+  "lr_top": 0.0001,
+  "ewc_lambda": 100000000.0,
+  "lwf_alpha": 2.0
+ },
+ "ewc_note": "EWC first protected layer4 only: flat ~6-7% for lambda 1e1..1e9 (forgetting is head-driven; empirical Fisher mean 7e-9). Re-tuned after extending EWC to the old head rows.",
+ "ewc_layer4_only": [
+  {
+   "ewc_lambda": 10.0,
+   "final_acc": 0.06779973288750528
+  },
+  {
+   "ewc_lambda": 100.0,
+   "final_acc": 0.06904761904761904
+  },
+  {
+   "ewc_lambda": 1000.0,
+   "final_acc": 0.07086167800453513
+  },
+  {
+   "ewc_lambda": 10000.0,
+   "final_acc": 0.06347789115646259
+  },
+  {
+   "ewc_lambda": 100000.0,
+   "final_acc": 0.06415816326530611
+  },
+  {
+   "ewc_lambda": 1000000.0,
+   "final_acc": 0.06291099773242631
+  },
+  {
+   "ewc_lambda": 10000000.0,
+   "final_acc": 0.06088435374149659
+  },
+  {
+   "ewc_lambda": 100000000.0,
+   "final_acc": 0.06717470886659749
+  },
+  {
+   "ewc_lambda": 1000000000.0,
+   "final_acc": 0.06145124716553287
+  }
+ ],
+ "ewc": [
+  {
+   "ewc_lambda": 100.0,
+   "final_acc": 0.06824968981303213
+  },
+  {
+   "ewc_lambda": 10000.0,
+   "final_acc": 0.13016388245170396
+  },
+  {
+   "ewc_lambda": 1000000.0,
+   "final_acc": 0.28923830227097225
+  },
+  {
+   "ewc_lambda": 100000000.0,
+   "final_acc": 0.5172754136403265
+  },
+  {
+   "ewc_lambda": 10000000000.0,
+   "final_acc": 0.47397929904722624
+  }
+ ]
+}

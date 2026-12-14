@@ -17,8 +17,9 @@ Strategies (``learn_session(..., strategy=...)``)
 ``finetune``  imprint, then train top+head on the new session data only (naive baseline).
 ``replay``    as finetune, mixing a class-balanced batch from the exemplar buffer
               (experience replay, Chaudhry et al., 2019).
-``ewc``       as finetune, plus ``lambda/2 * sum_k F_k (theta_k - theta*_k)^2``
-              (online EWC, Kirkpatrick et al., 2017; Schwarz et al., 2018).
+``ewc``       as finetune, plus ``lambda/2 * sum_k F_k (theta_k - theta*_k)^2`` over layer4
+              and the existing head rows (online EWC, Kirkpatrick et al., 2017; Schwarz et
+              al., 2018).
 ``lwf``       as finetune, plus distillation of the previous model's old-class logits
               (Li & Hoiem, 2017), temperature 2.
 ``replay_ewc`` replay and EWC combined (ablation).
@@ -124,7 +125,8 @@ class ContinualLearner:
         seed: int,
     ) -> None:
         self.top = copy.deepcopy(top).to(device)
-        self.feats = feats  # trunk features for *all* images (CPU, fp16)
+        # trunk features for *all* images, kept on the device (fp16, ~100 KB/image)
+        self.feats = feats.to(device)
         self.device, self.cfg = device, cfg
         self.feature_dim = feature_dim
         self.head = CosineClassifier(torch.empty(0, feature_dim), cfg.cosine_scale).to(device)
@@ -134,6 +136,15 @@ class ContinualLearner:
         self.anchor: dict[str, torch.Tensor] = {}
         self.history: list[SessionLog] = []
         self.gen = torch.Generator().manual_seed(seed)
+
+    def __deepcopy__(self, memo: dict[int, object]) -> ContinualLearner:
+        """Copy all learner state but *share* the read-only feature store (branching)."""
+        new = self.__class__.__new__(self.__class__)
+        memo[id(self)] = new
+        memo[id(self.feats)] = self.feats
+        for k, v in self.__dict__.items():
+            setattr(new, k, copy.deepcopy(v, memo))
+        return new
 
     # ------------------------------------------------------------------ helpers
     def _x(self, idx: np.ndarray) -> torch.Tensor:
@@ -161,18 +172,31 @@ class ContinualLearner:
             self.class_map[c] = len(self.class_map)
         return new
 
+    def _ewc_params(self) -> dict[str, torch.Tensor]:
+        """Parameters protected by EWC: ``layer4`` *and* the classifier head.
+
+        Protecting only the representation is not enough here: with few-shot sessions the
+        dominant cause of forgetting is the head (old-class rows only receive "push away"
+        gradients from new-class data). Old head rows are anchored like any other weight.
+        """
+        params = {f"top.{n}": p for n, p in self.top.named_parameters()}
+        params["head.weight"] = self.head.weight
+        return params
+
     def _ewc_penalty(self) -> torch.Tensor:
         if not self.fisher:
             return torch.zeros((), device=self.device)
         pen = torch.zeros((), device=self.device)
-        for n, p in self.top.named_parameters():
-            pen = pen + (self.fisher[n] * (p - self.anchor[n]).pow(2)).sum()
+        for n, p in self._ewc_params().items():
+            anchor = self.anchor[n]
+            cur = p[: anchor.shape[0]] if n == "head.weight" else p  # only rows that existed
+            pen = pen + (self.fisher[n] * (cur - anchor).pow(2)).sum()
         return 0.5 * self.cfg.ewc_lambda * pen
 
     def _update_fisher(self, idx: np.ndarray, labels: np.ndarray) -> None:
-        """Diagonal empirical Fisher of the CE loss w.r.t. ``top`` (per-sample grads)."""
+        """Diagonal empirical Fisher of the CE loss (per-sample squared gradients)."""
         self.top.eval()
-        params = dict(self.top.named_parameters())
+        params = self._ewc_params()
         fisher = {n: torch.zeros_like(p) for n, p in params.items()}
         rows = self._rows(labels)
         for i in range(len(idx)):
@@ -186,6 +210,10 @@ class ContinualLearner:
         for n in fisher:
             fisher[n] /= max(len(idx), 1)
             old = self.fisher.get(n)
+            if old is not None and old.shape != fisher[n].shape:  # head grew: pad old rows
+                old = torch.cat(
+                    [old, old.new_zeros(fisher[n].shape[0] - old.shape[0], *old.shape[1:])]
+                )
             self.fisher[n] = fisher[n] if old is None else self.cfg.ewc_gamma * old + fisher[n]
         self.anchor = {n: p.detach().clone() for n, p in params.items()}
         self.top.zero_grad(set_to_none=True)

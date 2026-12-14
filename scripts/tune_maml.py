@@ -32,8 +32,8 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     p = prepare("mvtec_ad", "resnet18_imagenet", 224, device)
     split = class_split_by_group(p.ds, MVTEC_CLASS_SPLIT)
-    base_f, base_y = _pool(p, split.base)
-    val_f, val_y = _pool(p, split.val)
+    base_f, base_y = _pool(p, split.base, device)
+    val_f, val_y = _pool(p, split.val, device)
     results = []
     for lr_head, lr_top in itertools.product([0.001, 0.003, 0.01], [1e-4, 5e-4, 2e-3]):
         seed_everything(0)

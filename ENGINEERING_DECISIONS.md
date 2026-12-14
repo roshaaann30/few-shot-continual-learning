@@ -81,3 +81,23 @@ clean, this is required on Windows, where deep repository paths exceed MAX_PATH.
 The unlabelled in-domain pool is ~0.8 k images. MoCo's queue and BYOL's long schedules bring
 little at this scale; SimCLR (from ImageNet init, 160 px, batch 64, AMP) fits in 4 GB.
 DINO ViT-S/16 vs DeiT-S/16 gives an architecture-matched off-the-shelf SSL comparison.
+
+## D13. EWC protects the classifier head as well as `layer4` (found by experiment)
+First implementation anchored only `layer4`. Tuning on base categories gave a flat 6–7 %
+final accuracy for λ ∈ [10, 10⁹] – identical to naive fine-tuning. Diagnosis: the empirical
+Fisher is tiny (mean 7·10⁻⁹, the support set is fitted almost perfectly), and, decisively,
+even λ = 10⁹ (which freezes `layer4`) did not help, so forgetting was **head-driven** (old
+class rows receive only "push-away" gradients from new-class data). Anchoring the old head
+rows too raised EWC to 51.7 % at λ = 10⁸ (replay: 53.4 %). Both grids are kept in
+`results/tuning/continual.json`.
+
+## D14. Hyper-parameters tuned only on non-evaluation data
+* Continual: shared budget (30 steps, lr 1e-4 for `layer4`, 1e-2 head) chosen by replay on
+  base-category sequences; EWC λ = 10⁸ and LwF α = 2 chosen per strategy on the same data.
+* MAML: inner-loop step sizes chosen on validation categories (`scripts/tune_maml.py`).
+* Fine-tuning baseline: steps and learning rate chosen on validation episodes inside each run.
+
+## D15. Cached features live on the GPU; learner copies share them
+Profiling showed ~35 % of a continual run spent on host→device copies. The trunk features
+(~130 MB for MVTec) are moved to the GPU once, and `ContinualLearner.__deepcopy__` shares
+this read-only store so that branching (selector, oracle) does not duplicate it.

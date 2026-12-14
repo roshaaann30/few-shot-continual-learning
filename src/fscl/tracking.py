@@ -79,7 +79,7 @@ class RunRecord:
                 json.dumps(self.config, sort_keys=True, default=str).encode()
             ).hexdigest()[:8]
             stamp = self.started_at[:19].replace(":", "").replace("-", "")
-            self.run_id = f"{self.kind}-{self.name}-{stamp}-{cfg_hash}"
+            self.run_id = f"{self.name}-{stamp}-{cfg_hash[:6]}"
 
 
 class Tracker:

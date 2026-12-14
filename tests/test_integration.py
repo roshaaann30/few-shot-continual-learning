@@ -1,0 +1,108 @@
+"""End-to-end runs of the real experiment runners on a synthetic MVTec-shaped dataset.
+
+CPU only, random-init ResNet-18 (no downloads), 32 px images. These tests check the whole
+pipeline (registry -> cache -> splits -> training -> evaluation -> tracking -> report -> DB),
+not accuracy.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from fscl.config import ContinualConfig, FewShotConfig
+from fscl.data.splits import MVTEC_CLASS_SPLIT
+from fscl.tracking import load_records
+from tests.conftest import write_image_tree
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def fake_mvtec(tmp_path: Path) -> None:
+    layout = {}
+    for part, cats in MVTEC_CLASS_SPLIT.items():
+        for cat in cats:
+            n_cls = {"toothbrush": 1, "wood": 4}.get(cat, 3)
+            for d in range(n_cls):
+                layout[f"{cat}/defect{d}"] = 12 if part != "base" else 9
+    write_image_tree(tmp_path / "data" / "raw" / "mvtec_ad", layout, size=32)
+
+
+def test_fewshot_runner_end_to_end(fake_mvtec: None, tmp_path: Path):
+    from fscl.experiments.fewshot import run_fewshot
+
+    cfg = FewShotConfig(
+        name="it_fewshot",
+        backbones=["resnet18_random"],
+        resolution=32,
+        device="cpu",
+        methods=[
+            "protonet_frozen",
+            "linear_probe",
+            "finetune",
+            "supervised_base",
+            "protonet_meta",
+            "maml",
+            "fomaml",
+            "anil",
+        ],
+        n_way=[5],
+        k_shot=[1, 5],
+        n_query=3,
+        episodes=4,
+        seeds=[0],
+        meta={"iterations": 3, "val_every": 3, "val_episodes": 10, "supervised_epochs": 1},
+        finetune={"steps": [2], "lr_top": [1e-4]},
+    )
+    rec = run_fewshot(cfg)
+    assert rec.status == "finished"
+    agg = rec.metrics["resnet18_random"]
+    assert set(agg) == {"5w1s", "5w5s"}
+    assert set(agg["5w5s"]) == set(cfg.methods)
+    for v in agg["5w5s"].values():
+        assert 0.0 <= v["mean"] <= 1.0
+    assert (tmp_path / "artifacts" / "fewshot" / "protonet_meta_resnet18_random_s0.pt").exists()
+    assert load_records("fewshot")[0]["run_id"] == rec.run_id
+
+
+def test_continual_runner_end_to_end_with_selector(fake_mvtec: None, tmp_path: Path):
+    from fscl.db.session import ingest_results, init_db
+    from fscl.experiments.continual import run_continual
+    from fscl.viz.report import build_report
+
+    cfg = ContinualConfig(
+        name="continual_mvtec",
+        backbone="resnet18_random",
+        resolution=32,
+        device="cpu",
+        shots=2,
+        min_test=3,
+        strategies=["ncm", "finetune", "replay", "ewc", "lwf"],
+        include_adaptive=True,
+        include_joint=True,
+        selector_sim_sequences=3,
+        seeds=[0, 1],
+        steps=2,
+    )
+    rec = run_continual(cfg)
+    assert rec.status == "finished"
+    methods = {m for m in rec.metrics if not m.startswith("_")}
+    assert {"ncm", "replay", "adaptive", "oracle_greedy", "random_select", "joint"} <= methods
+    run0 = rec.details["per_seed"]["0"]
+    R = np.array(run0["replay"]["R"], dtype=float)
+    assert R.shape == (5, 5)  # val session + 4 novel categories
+    assert np.isnan(R[np.triu_indices(5, 1)]).all()
+    assert run0["ncm"]["memory_bytes"] == 0
+    assert run0["replay"]["memory_bytes"] > 0
+    assert rec.details["selector"]["n_samples"] >= 10
+    # sessions identical across strategies: same per-class keys
+    assert run0["ncm"]["per_class_acc"].keys() == run0["replay"]["per_class_acc"].keys()
+
+    init_db()
+    assert ingest_results() == 1
+    report = build_report(tmp_path / "figs")
+    assert "continual_mvtec" in report.read_text()
+    assert (tmp_path / "figs" / "continual_mvtec_summary.png").exists()

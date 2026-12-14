@@ -109,7 +109,13 @@ def test_ewc_penalty_zero_at_anchor_and_positive_after_move():
     with torch.no_grad():
         for p in learner.top.parameters():
             p.add_(0.1)
-    assert learner._ewc_penalty().item() > 0
+    moved_top = learner._ewc_penalty().item()
+    assert moved_top > 0
+    with torch.no_grad():
+        learner.head.weight.add_(0.1)  # moving old head rows is penalised too
+    assert learner._ewc_penalty().item() > moved_top
+    learner.learn_session(sessions[1].train_idx, sessions[1].train_y, "ewc")  # head grows
+    assert learner.fisher["head.weight"].shape == learner.head.weight.shape
 
 
 def test_ewc_fisher_matches_manual_per_sample_squared_grads():
@@ -125,7 +131,7 @@ def test_ewc_fisher_matches_manual_per_sample_squared_grads():
         out = learner.head(learner.top(learner._x(s.train_idx[i : i + 1])))
         torch.nn.functional.cross_entropy(out, learner._rows(s.train_y[i : i + 1])).backward()
         manual += w.grad.pow(2)
-    assert torch.allclose(learner.fisher["net.0.weight"], manual / 3, atol=1e-7)
+    assert torch.allclose(learner.fisher["top.net.0.weight"], manual / 3, atol=1e-7)
 
 
 def test_all_strategies_run_and_state_roundtrip():
@@ -174,3 +180,15 @@ def test_selector_learns_a_planted_rule():
     assert sel.choose(lo) == "ncm"
     with pytest.raises(ValueError):
         StrategySelector().fit(samples[:3])
+
+
+def test_deepcopy_shares_feature_store_but_not_state():
+    x, y, sessions = _setup()
+    learner = _learner(x)
+    learner.learn_session(sessions[0].train_idx, sessions[0].train_y, "finetune")
+    clone = copy.deepcopy(learner)
+    assert clone.feats is learner.feats
+    assert clone.top is not learner.top
+    clone.learn_session(sessions[1].train_idx, sessions[1].train_y, "finetune")
+    assert len(learner.class_map) == 2
+    assert len(clone.class_map) == 4
