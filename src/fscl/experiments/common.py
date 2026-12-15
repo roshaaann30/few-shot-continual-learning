@@ -14,7 +14,7 @@ from fscl import __version__
 from fscl.data.images import load_image_tensor
 from fscl.data.registry import Dataset, load_dataset
 from fscl.models.backbones import SplitBackbone, build_backbone, cached_trunk_features
-from fscl.utils import artifacts_dir
+from fscl.utils import artifacts_dir, long_path
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +47,8 @@ def checkpoint_path(*parts: str) -> Path:
 
 def save_checkpoint(path: Path, module: nn.Module, meta: dict[str, object]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    final = long_path(path)
+    tmp = final.with_suffix(".tmp")
     torch.save(
         {
             "format": CHECKPOINT_FORMAT,
@@ -57,7 +58,7 @@ def save_checkpoint(path: Path, module: nn.Module, meta: dict[str, object]) -> P
         },
         tmp,
     )
-    tmp.replace(path)  # atomic: an interrupted save never leaves a truncated checkpoint
+    tmp.replace(final)  # atomic: an interrupted save never leaves a truncated checkpoint
     return path
 
 

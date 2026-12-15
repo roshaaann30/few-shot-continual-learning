@@ -42,7 +42,7 @@ from fscl.fewshot.core import (
 from fscl.fewshot.meta import MAMLLearner, ProtoNetLearner, episodic_accuracy, meta_train
 from fscl.metrics import episode_summary, seed_summary
 from fscl.tracking import RunRecord, Tracker, results_dir
-from fscl.utils import Timer, get_device, peak_gpu_mb, seed_everything
+from fscl.utils import Timer, get_device, long_path, peak_gpu_mb, seed_everything
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +63,7 @@ def _partial_path(cfg: FewShotConfig, fingerprint: str, backbone: str, seed: int
 
 
 def _load_partial(path: Path) -> dict[str, Any] | None:
+    path = long_path(path)
     if not path.is_file():
         return None
     try:
@@ -75,9 +76,10 @@ def _load_partial(path: Path) -> dict[str, Any] | None:
 
 def _save_partial(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    final = long_path(path)
+    tmp = final.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, default=float), encoding="utf-8")
-    tmp.replace(path)  # atomic: a crash never leaves a half-written partial
+    tmp.replace(final)  # atomic: a crash never leaves a half-written partial
 
 
 Predictor = Callable[[Episode], torch.Tensor]
@@ -209,7 +211,7 @@ def run_fewshot(cfg: FewShotConfig) -> RunRecord:
             results[backbone] = _run_backbone(cfg, p, split, device, tracker, record)
         for backbone in cfg.backbones:  # run complete: per-seed partials are now redundant
             for seed in cfg.seeds:
-                _partial_path(cfg, record.dataset_fingerprint, backbone, seed).unlink(
+                long_path(_partial_path(cfg, record.dataset_fingerprint, backbone, seed)).unlink(
                     missing_ok=True
                 )
         record.metrics = _aggregate(results)

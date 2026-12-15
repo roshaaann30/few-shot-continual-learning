@@ -20,6 +20,7 @@ import numpy as np
 
 from fscl.metrics import holm_adjust
 from fscl.tracking import load_records
+from fscl.utils import long_path
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def latest(kind: str, name: str) -> dict[str, Any] | None:
 def _save(fig: Any, out: Path, name: str) -> Path:
     path = out / f"{name}.png"
     fig.tight_layout()
-    fig.savefig(path, dpi=150)
+    fig.savefig(long_path(path), dpi=150)
     plt.close(fig)
     return path
 
@@ -436,7 +437,7 @@ def build_report(out: Path) -> Path:
                     "```",
                 ]
     path = out / "RESULTS.md"
-    path.write_text("\n".join(sections) + "\n", encoding="utf-8")
+    long_path(path).write_text("\n".join(sections) + "\n", encoding="utf-8")
     return path
 
 

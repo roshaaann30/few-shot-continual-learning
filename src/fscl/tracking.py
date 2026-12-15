@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fscl.utils import data_dir, environment_info
+from fscl.utils import data_dir, environment_info, long_path
 
 log = logging.getLogger(__name__)
 
@@ -164,7 +164,7 @@ def _sanitize(o: Any) -> Any:
 def save_record(rec: RunRecord) -> Path:
     path = results_dir() / "runs" / f"{rec.run_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record_as_json(rec), indent=1))
+    long_path(path).write_text(json.dumps(record_as_json(rec), indent=1))
     return path
 
 
@@ -184,5 +184,5 @@ def load_records(kind: str | None = None) -> list[dict[str, Any]]:
     folder = results_dir() / "runs"
     if not folder.exists():
         return []
-    recs = [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))]
+    recs = [json.loads(long_path(p).read_text()) for p in sorted(folder.glob("*.json"))]
     return [r for r in recs if kind is None or r["kind"] == kind]

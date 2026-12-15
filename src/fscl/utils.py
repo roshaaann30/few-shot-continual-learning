@@ -34,6 +34,26 @@ def artifacts_dir() -> Path:
     return Path(os.environ.get("FSCL_ARTIFACTS_DIR", "artifacts")).expanduser()
 
 
+def long_path(path: Path) -> Path:
+    """Return ``path`` in a form that may exceed Windows' 260-character ``MAX_PATH``.
+
+    On Windows a path longer than ~240 characters is made absolute and given the
+    extended-length prefix (backslash, backslash, question mark, backslash), which the Win32
+    file API accepts without the registry ``LongPathsEnabled`` switch. Deep checkouts
+    otherwise fail with a misleading ``FileNotFoundError`` on write. Elsewhere the path is
+    returned unchanged.
+    """
+    prefix = "\\\\?\\"
+    if os.name != "nt":
+        return path
+    full = str(path.resolve())
+    if len(full) < 240 or full.startswith(prefix):
+        return path
+    if full.startswith("\\\\"):  # UNC share: \\server\share -> \\?\UNC\server\share
+        return Path(prefix + "UNC\\" + full[2:])
+    return Path(prefix + full)
+
+
 def seed_everything(seed: int, deterministic: bool = False) -> None:
     """Seed Python, NumPy and PyTorch (CPU and CUDA) RNGs."""
     random.seed(seed)

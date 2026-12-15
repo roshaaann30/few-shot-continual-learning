@@ -205,11 +205,12 @@ def test_job_lifecycle_reports_failure(client: TestClient):
     r = client.post("/experiments", json={"config": "tiny_continual"})
     assert r.status_code == 202
     job_id = r.json()["job_id"]
-    for _ in range(100):
+    deadline = time.monotonic() + 120  # generous: the job thread imports torch, slow under load
+    while time.monotonic() < deadline:
         status = client.get(f"/jobs/{job_id}").json()
         if status["status"] in ("finished", "failed"):
             break
-        time.sleep(0.05)
+        time.sleep(0.1)
     assert status["status"] == "failed"
     assert "not found" in status["error"]
     assert json.dumps(status)
@@ -234,3 +235,16 @@ def test_report_orders_mixed_and_within_product_settings():
     assert sorted(keys, key=setting_order) == ["5w1s", "5w10s", "10w1s", "wc4w1s", "wc4w5s"]
     with pytest.raises(ValueError, match="unrecognised"):
         setting_order("5way")
+
+
+def test_long_path_allows_writes_beyond_max_path(tmp_path: Path) -> None:
+    """Deep checkouts on Windows exceed MAX_PATH; writes must still succeed."""
+    from fscl.utils import long_path
+
+    deep = tmp_path.joinpath(*(["d" * 40] * 6)) / ("f" * 60 + ".json")
+    assert len(str(deep.resolve())) > 260
+    long_path(deep.parent).mkdir(parents=True)
+    long_path(deep).write_text("ok", encoding="utf-8")
+    assert long_path(deep).read_text(encoding="utf-8") == "ok"
+    short = tmp_path / "a.json"
+    assert long_path(short) == short  # short paths are untouched
