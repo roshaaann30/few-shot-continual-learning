@@ -35,7 +35,10 @@ Schwarz et al., 2018), LwF (Li & Hoiem, 2017), weight imprinting (Qi et al., 201
 
 Adapted: all methods operate on a shared frozen ResNet-18 trunk with a tunable `layer4`
 (compute constraint, see ENGINEERING_DECISIONS D3); MAML uses separate inner-loop step sizes
-for `layer4` and the head (D5).
+for `layer4` and the head (D5), and a zero-initialised head per episode instead of a
+meta-learned head initialisation ("zeroing trick", Kao et al., 2022), so that one model serves
+any N; the inner and outer loops are otherwise exact second-order MAML. EWC anchors the old
+classifier rows as well as `layer4` (D13).
 
 Original engineering contribution (not claimed as a novel algorithm): a single continual
 learner state on which strategies are interchangeable per session, and a **meta-learned
@@ -47,8 +50,14 @@ Whether it is useful is an empirical question answered in EXPERIMENTS.md.
 ### Few-shot (H1–H3)
 * MVTec AD defect types; class split **by product category**: base (9 categories, 46 defect
   types), validation (toothbrush, wood: 6), novel (leather, metal_nut, screw, zipper: 21).
-* N-way K-shot episodes on novel classes, Q = 5 queries per class, 600 episodes per
-  (seed, N, K); the same episodes for every method.
+* Two episode types on novel classes, Q = 5 queries per class, 300 episodes per
+  (seed, setting) × 3 seeds; the same episodes for every method:
+  * **mixed** N-way K-shot (N ∈ {5, 10}): classes drawn from any novel product. Comparable
+    with the usual few-shot protocol, but largely solvable by recognising the *product*
+    (a randomly initialised network reaches ~70 % at 5-way 1-shot).
+  * **within-product** 4-way K-shot: all four classes are defect types of one product. This
+    measures defect discrimination proper and is the primary few-shot benchmark here.
+* K ∈ {1, 5, 10} (classes without K + Q images are not eligible for that K).
 * Learned components use base classes only; checkpoints and fine-tuning hyper-parameters
   are selected on validation episodes.
 
@@ -59,6 +68,11 @@ Whether it is useful is an empirical question answered in EXPERIMENTS.md.
 * NEU-CIL: NEU-CLS steel defects, 3 sessions × 2 classes, 5 shots, ≥ 295 test images/class.
 * Class-incremental: one head over all classes seen so far; no task identity at test time.
 * 10 seeds (session order, shot selection, initialisation); all strategies share sessions.
+* Property of MVTec-FSCIL found in the results: each session is one product, and frozen
+  features never confuse products, so forgetting here means losing *within-product* defect
+  discrimination, not confusing old with new classes (NCM's old-session accuracy is exactly
+  constant). NEU-CIL, where all classes are steel-surface defects, does not have this property.
+* Significance: paired Wilcoxon signed-rank over the 10 seeds, Holm-adjusted within each run.
 
 ## Metrics
 Defined with formulas in `src/fscl/metrics.py` and tested against hand-computed values:
