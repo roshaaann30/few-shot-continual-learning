@@ -225,3 +225,12 @@ def test_second_experiment_rejected_while_one_is_active(client: TestClient):
     r = client.post("/experiments", json={"config": "tiny_continual"})
     assert r.status_code == 409
     assert "queued or running" in r.json()["detail"]
+
+
+def test_report_orders_mixed_and_within_product_settings():
+    from fscl.viz.report import setting_order
+
+    keys = ["wc4w5s", "10w1s", "5w10s", "wc4w1s", "5w1s"]
+    assert sorted(keys, key=setting_order) == ["5w1s", "5w10s", "10w1s", "wc4w1s", "wc4w5s"]
+    with pytest.raises(ValueError, match="unrecognised"):
+        setting_order("5way")

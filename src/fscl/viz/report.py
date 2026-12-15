@@ -8,6 +8,7 @@ name is used.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -76,12 +77,21 @@ def _save(fig: Any, out: Path, name: str) -> Path:
 
 
 # ---------------------------------------------------------------------- few-shot
-def fewshot_shots_figure(rec: dict[str, Any], out: Path, backbone: str, n_way: int) -> Path:
+def setting_order(key: str) -> tuple[int, int, int]:
+    """Sort key for setting names: mixed ``{N}w{K}s`` before within-product ``wc{N}w{K}s``."""
+    m = re.fullmatch(r"(wc)?(\d+)w(\d+)s", key)
+    if m is None:
+        raise ValueError(f"unrecognised setting {key!r}")
+    return (1 if m.group(1) else 0, int(m.group(2)), int(m.group(3)))
+
+
+def fewshot_shots_figure(
+    rec: dict[str, Any], out: Path, backbone: str, n_way: int, within: bool = False
+) -> Path:
     agg = rec["metrics"][backbone]
-    keys = sorted(
-        [k for k in agg if k.startswith(f"{n_way}w")], key=lambda k: int(k[len(f"{n_way}w") : -1])
-    )
-    shots = [int(k[len(f"{n_way}w") : -1]) for k in keys]
+    prefix = f"wc{n_way}w" if within else f"{n_way}w"
+    keys = sorted([k for k in agg if k.startswith(prefix)], key=lambda k: int(k[len(prefix) : -1]))
+    shots = [int(k[len(prefix) : -1]) for k in keys]
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
     methods = [m for m in FEWSHOT_ORDER if any(m in agg[k] for k in keys)]
     for m in methods:
@@ -103,13 +113,14 @@ def fewshot_shots_figure(rec: dict[str, Any], out: Path, backbone: str, n_way: i
     ax.set_xticks(shots, [str(s) for s in shots])
     _style(
         ax,
-        f"{n_way}-way accuracy vs labelled shots per class — {backbone}\n"
-        f"MVTec AD novel categories (test episodes), mean ± 95% t-CI over seeds",
+        f"{n_way}-way {'within-product ' if within else ''}accuracy vs shots per class"
+        f" — {backbone}\nMVTec AD novel categories (test episodes), mean ± 95% t-CI over seeds",
         "shots per class (K)",
         "query accuracy",
     )
     ax.legend(frameon=False, fontsize=8, ncol=2)
-    return _save(fig, out, f"fewshot_shots_{backbone}_{n_way}way")
+    tag = f"within{n_way}way" if within else f"{n_way}way"
+    return _save(fig, out, f"fewshot_shots_{backbone}_{tag}")
 
 
 def fewshot_backbone_figure(rec: dict[str, Any], out: Path, setting: str) -> Path:
@@ -151,7 +162,7 @@ def fewshot_backbone_figure(rec: dict[str, Any], out: Path, setting: str) -> Pat
 def fewshot_table(rec: dict[str, Any]) -> str:
     lines = []
     for bb, settings in rec["metrics"].items():
-        keys = sorted(settings, key=lambda k: (int(k.split("w")[0]), int(k.split("w")[1][:-1])))
+        keys = sorted(settings, key=setting_order)
         methods = [m for m in FEWSHOT_ORDER if any(m in settings[k] for k in keys)]
         lines += [
             f"\n**{bb}** — mean accuracy (%) ± 95% t-CI over {len(rec['seeds'])} seeds\n",
@@ -311,6 +322,46 @@ def continual_table(rec: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def paired_table(
+    rec: dict[str, Any], pairs: list[tuple[str, str]], methods: list[str], by: str
+) -> str:
+    """Paired comparison over every (setting, seed) cell; episodes are shared within a cell.
+
+    ``by="backbone"`` compares backbones for each listed method; ``by="method"`` compares the
+    paired methods within each backbone. Reports how many cells favour the first entry and the
+    mean/min/max difference: a sign-consistency check with no distributional assumption.
+    """
+    ps = rec["details"]["per_seed"]
+    rows = [
+        "| comparison | scope | cells favouring first | mean diff (pts) | min | max |",
+        "|---|---|---|---|---|---|",
+    ]
+    for a, b in pairs:
+        for scope in methods if by == "backbone" else list(ps):
+            diffs: list[float] = []
+            if by == "backbone":
+                if a not in ps or b not in ps:
+                    continue
+                for sd, res in ps[a]["seeds"].items():
+                    for key, ms in res.items():
+                        other = ps[b]["seeds"].get(sd, {}).get(key, {})
+                        if scope in ms and scope in other:
+                            diffs.append(ms[scope]["mean"] - other[scope]["mean"])
+            else:
+                for res in ps[scope]["seeds"].values():
+                    for ms in res.values():
+                        if a in ms and b in ms:
+                            diffs.append(ms[a]["mean"] - ms[b]["mean"])
+            if not diffs:
+                continue
+            d = 100 * np.asarray(diffs)
+            rows.append(
+                f"| {a} − {b} | {scope} | {int((d > 0).sum())}/{len(d)} | {d.mean():+.1f} "
+                f"| {d.min():+.1f} | {d.max():+.1f} |"
+            )
+    return "\n".join(rows)
+
+
 def build_report(out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     sections = [
@@ -323,17 +374,41 @@ def build_report(out: Path) -> Path:
             for way in (5, 10):
                 if any(k.startswith(f"{way}w") for k in main["metrics"][bb]):
                     fewshot_shots_figure(main, out, bb, way)
+            if any(k.startswith("wc4w") for k in main["metrics"][bb]):
+                fewshot_shots_figure(main, out, bb, 4, within=True)
         sections += [
             "\n## Few-shot (fewshot_main)",
             fewshot_table(main),
             "\n### Adaptation cost",
             fewshot_timing_table(main),
+            "\n### Paired method comparisons (every setting × seed cell)",
+            paired_table(
+                main,
+                [(m, "protonet_frozen") for m in FEWSHOT_ORDER if m != "protonet_frozen"],
+                [],
+                by="method",
+            ),
         ]
     reps = latest("fewshot", "fewshot_representations")
     if reps:
-        for setting in ("5w1s", "5w5s"):
-            fewshot_backbone_figure(reps, out, setting)
-        sections += ["\n## Representations (fewshot_representations)", fewshot_table(reps)]
+        for setting in ("5w1s", "5w5s", "wc4w5s"):
+            if any(setting in v for v in reps["metrics"].values()):
+                fewshot_backbone_figure(reps, out, setting)
+        sections += [
+            "\n## Representations (fewshot_representations)",
+            fewshot_table(reps),
+            "\n### Paired backbone comparisons (every setting × seed cell)",
+            paired_table(
+                reps,
+                [
+                    ("vits16_dino", "vits16_deit"),
+                    ("resnet18_simclr", "resnet18_imagenet"),
+                    ("resnet18_imagenet", "resnet18_random"),
+                ],
+                ["protonet_frozen", "linear_probe"],
+                by="backbone",
+            ),
+        ]
     for name in (
         "continual_mvtec",
         "continual_neu",
