@@ -91,3 +91,15 @@ def test_accuracy_and_label_efficiency():
         M.accuracy(np.array([1]), np.array([1, 2]))
     # constant accuracy -> normalised AUC equals that accuracy
     assert M.label_efficiency_auc([1, 5, 10], [0.7, 0.7, 0.7]) == pytest.approx(0.7)
+
+
+def test_holm_adjust_matches_hand_computation():
+    from fscl.metrics import holm_adjust
+
+    # m = 4; sorted p = .01, .02, .03, .5 -> 4*.01=.04, 3*.02=.06, 2*.03=.06, 1*.5=.5
+    adj = holm_adjust({"a": 0.02, "b": 0.01, "c": 0.5, "d": 0.03})
+    assert adj == pytest.approx({"b": 0.04, "a": 0.06, "d": 0.06, "c": 0.5})
+    assert holm_adjust({"x": 0.9, "y": 0.8}) == pytest.approx({"y": 1.0, "x": 1.0})
+    assert holm_adjust({}) == {}
+    with pytest.raises(ValueError, match="invalid"):
+        holm_adjust({"z": 1.5})

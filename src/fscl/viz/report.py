@@ -18,6 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from fscl.metrics import holm_adjust
 from fscl.tracking import load_records
 
 log = logging.getLogger(__name__)
@@ -309,15 +310,21 @@ def continual_table(rec: dict[str, Any]) -> str:
     tests = rec["metrics"].get("_paired_tests", {})
     if tests:
         lines += [
-            "\nPaired Wilcoxon signed-rank tests on per-seed final accuracy:\n",
-            "| comparison | mean diff (pp) | wins/losses | p |",
-            "|---|---|---|---|",
+            "\nPaired Wilcoxon signed-rank tests on per-seed final accuracy. Holm-adjusted p "
+            "controls the family-wise error over all tests of this run; ✓ = significant at "
+            "0.05 after adjustment. `n/a`: the two methods made identical choices on every seed.\n",
+            "| comparison | mean diff (pp) | wins/losses | p | Holm p | |",
+            "|---|---|---|---|---|---|",
         ]
+        adjusted = holm_adjust(
+            {k: t["wilcoxon_p"] for k, t in tests.items() if t["wilcoxon_p"] is not None}
+        )
         for name, t in tests.items():
-            p = t["wilcoxon_p"]
+            p, h = t["wilcoxon_p"], adjusted.get(name)
             lines.append(
                 f"| {name} | {100 * t['mean_diff']:+.1f} | {t['wins']}/{t['losses']} | "
-                f"{'n/a' if p is None else f'{p:.3g}'} |"
+                f"{'n/a' if p is None else f'{p:.3g}'} | {'n/a' if h is None else f'{h:.3g}'} "
+                f"| {'✓' if h is not None and h < 0.05 else ''} |"
             )
     return "\n".join(lines)
 

@@ -143,3 +143,21 @@ def label_efficiency_auc(shots: list[int], accs: list[float]) -> float:
     x = np.log2(np.asarray(shots, dtype=np.float64)[order])
     y = np.asarray(accs, dtype=np.float64)[order]
     return float(np.trapezoid(y, x) / (x[-1] - x[0]))
+
+
+def holm_adjust(pvalues: dict[str, float]) -> dict[str, float]:
+    """Holm-Bonferroni step-down adjusted p-values (family-wise error control).
+
+    Sort p ascending; adjusted p_(i) = max_{j<=i} min(1, (m - j) * p_(j)) with j 0-based.
+    Reject H_(i) at level alpha iff its adjusted p < alpha.
+    """
+    items = sorted(pvalues.items(), key=lambda kv: kv[1])
+    m = len(items)
+    out: dict[str, float] = {}
+    running = 0.0
+    for j, (name, p) in enumerate(items):
+        if not 0.0 <= p <= 1.0 or math.isnan(p):
+            raise ValueError(f"invalid p-value for {name!r}: {p}")
+        running = max(running, min(1.0, (m - j) * p))
+        out[name] = running
+    return out
