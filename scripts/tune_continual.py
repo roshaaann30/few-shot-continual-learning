@@ -64,9 +64,11 @@ def main() -> None:
         lwf.append({"lwf_alpha": alpha, "final_acc": acc})
         print(json.dumps(lwf[-1]), flush=True)
     out["ewc"], out["lwf"] = ewc, lwf
-    out["selected"] = {**base,
-                       "ewc_lambda": max(ewc, key=lambda r: r["final_acc"])["ewc_lambda"],
-                       "lwf_alpha": max(lwf, key=lambda r: r["final_acc"])["lwf_alpha"]}
+    out["selected"] = {
+        **base,
+        "ewc_lambda": max(ewc, key=lambda r: r["final_acc"])["ewc_lambda"],
+        "lwf_alpha": max(lwf, key=lambda r: r["final_acc"])["lwf_alpha"],
+    }
     path = Path("results/tuning/continual.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))

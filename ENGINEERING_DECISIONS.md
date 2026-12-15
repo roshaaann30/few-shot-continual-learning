@@ -101,3 +101,16 @@ rows too raised EWC to 51.7 % at λ = 10⁸ (replay: 53.4 %). Both grids are kep
 Profiling showed ~35 % of a continual run spent on host→device copies. The trunk features
 (~130 MB for MVTec) are moved to the GPU once, and `ContinualLearner.__deepcopy__` shares
 this read-only store so that branching (selector, oracle) does not duplicate it.
+
+## D16. Few-shot runs resume at seed boundaries
+After each seed the runner writes its results atomically to `results/partial/`, keyed by a
+hash of the config (minus seeds/device), dataset fingerprint and backbone. A restarted run
+reuses finished seeds (recorded in `details.resumed_seeds`, with the commit that produced them)
+and deletes the partials when complete. `test_fewshot_runner_resumes_after_interruption` kills a
+run after seed 0 and checks the resumed result equals an uninterrupted one.
+
+## D17. `resnet18_random` has a fixed initialisation (bug found by the resume test)
+The random-init control drew its weights from the global RNG at build time, so it was a
+different network in every run. It is now built under `torch.manual_seed(0)` in a forked RNG.
+The `fewshot_representations` results produced before this fix used one (unrecorded) random
+initialisation; they are a valid sample of a random network but not bit-for-bit reproducible.

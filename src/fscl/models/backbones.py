@@ -97,6 +97,9 @@ class _ViTTrunk(nn.Module):
         return cast(torch.Tensor, self.vit(self.norm(x)))
 
 
+RANDOM_INIT_SEED = 0  # weights of ``resnet18_random``
+
+
 def _resnet18(weights: str | None) -> nn.Module:
     from torchvision.models import ResNet18_Weights, resnet18
 
@@ -108,7 +111,14 @@ def build_backbone(name: str) -> SplitBackbone:
         raise ValueError(f"unknown backbone {name!r}; choose from {BACKBONES}")
     torch.hub.set_dir(str(data_dir() / "hub"))
     if name.startswith("resnet18"):
-        net = _resnet18("imagenet" if name != "resnet18_random" else None)
+        if name == "resnet18_random":
+            # A fixed, documented initialisation: the control must be the same network in
+            # every run, independent of whatever the global RNG state is at build time.
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(RANDOM_INIT_SEED)
+                net = _resnet18(None)
+        else:
+            net = _resnet18("imagenet")
         if name == "resnet18_simclr":
             ckpt = simclr_checkpoint_path()
             if not ckpt.exists():

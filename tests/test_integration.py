@@ -106,3 +106,53 @@ def test_continual_runner_end_to_end_with_selector(fake_mvtec: None, tmp_path: P
     report = build_report(tmp_path / "figs")
     assert "continual_mvtec" in report.read_text()
     assert (tmp_path / "figs" / "continual_mvtec_summary.png").exists()
+
+
+def test_fewshot_runner_resumes_after_interruption(
+    fake_mvtec: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A run killed after seed 0 resumes at seed 1 and gives the uninterrupted result."""
+    import fscl.experiments.fewshot as fs
+
+    cfg = FewShotConfig(
+        name="it_resume",
+        backbones=["resnet18_random"],
+        resolution=32,
+        device="cpu",
+        methods=["protonet_frozen", "linear_probe"],
+        n_way=[5],
+        k_shot=[1],
+        n_query=3,
+        episodes=5,
+        seeds=[0, 1],
+    )
+    reference = fs.run_fewshot(cfg)
+    partial_dir = tmp_path / "results" / "partial"
+    assert not list(partial_dir.glob("*.json"))  # cleaned up after a complete run
+
+    real_seed = fs.seed_everything
+
+    def crash_on_seed_1(seed: int, deterministic: bool = False) -> None:
+        if seed == 1:
+            raise KeyboardInterrupt  # what stopping the job looks like
+        real_seed(seed, deterministic)
+
+    monkeypatch.setattr(fs, "seed_everything", crash_on_seed_1)
+    with pytest.raises(KeyboardInterrupt):
+        fs.run_fewshot(cfg)
+    assert len(list(partial_dir.glob("*-s0.json"))) == 1
+    assert not list(partial_dir.glob("*-s1.json"))
+
+    monkeypatch.setattr(fs, "seed_everything", real_seed)
+    resumed = fs.run_fewshot(cfg)
+    assert resumed.details["resumed_seeds"] == {"resnet18_random": [0]}
+    for m in cfg.methods:
+        assert resumed.metrics["resnet18_random"]["5w1s"][m]["mean"] == pytest.approx(
+            reference.metrics["resnet18_random"]["5w1s"][m]["mean"]
+        )
+    assert not list(partial_dir.glob("*.json"))
+
+    changed = cfg.model_copy(update={"episodes": 6})  # different config never reuses partials
+    assert fs._partial_path(changed, "x", "resnet18_random", 0) != fs._partial_path(
+        cfg, "x", "resnet18_random", 0
+    )

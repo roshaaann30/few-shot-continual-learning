@@ -15,9 +15,12 @@ Protocol
 from __future__ import annotations
 
 import copy
+import hashlib
 import itertools
+import json
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -38,10 +41,45 @@ from fscl.fewshot.core import (
 )
 from fscl.fewshot.meta import MAMLLearner, ProtoNetLearner, episodic_accuracy, meta_train
 from fscl.metrics import episode_summary, seed_summary
-from fscl.tracking import RunRecord, Tracker
+from fscl.tracking import RunRecord, Tracker, results_dir
 from fscl.utils import Timer, get_device, peak_gpu_mb, seed_everything
 
 log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------- resume support
+def _partial_path(cfg: FewShotConfig, fingerprint: str, backbone: str, seed: int) -> Path:
+    """Per-seed checkpoint of results, keyed by everything that determines them.
+
+    The key hashes the config (minus the seed list and device), the dataset fingerprint and
+    the backbone, so a changed setting never reuses stale results. Seeds are independent
+    (episodes and training are seeded per seed), so resuming at a seed boundary yields the
+    same experiment as an uninterrupted run.
+    """
+    conf = cfg.model_dump(exclude={"seeds", "device"})
+    key = json.dumps({"cfg": conf, "fp": fingerprint, "bb": backbone}, sort_keys=True)
+    digest = hashlib.sha256(key.encode()).hexdigest()[:12]
+    return results_dir() / "partial" / f"{cfg.name}-{backbone}-{digest}-s{seed}.json"
+
+
+def _load_partial(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:  # truncated write: recompute the seed
+        log.warning("ignoring unreadable partial result %s: %s", path, exc)
+        return None
+    return data if {"train", "results", "git_commit"} <= data.keys() else None
+
+
+def _save_partial(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, default=float), encoding="utf-8")
+    tmp.replace(path)  # atomic: a crash never leaves a half-written partial
+
+
 Predictor = Callable[[Episode], torch.Tensor]
 
 
@@ -169,6 +207,11 @@ def run_fewshot(cfg: FewShotConfig) -> RunRecord:
                 else prepare(cfg.dataset, backbone, cfg.resolution, device)
             )
             results[backbone] = _run_backbone(cfg, p, split, device, tracker, record)
+        for backbone in cfg.backbones:  # run complete: per-seed partials are now redundant
+            for seed in cfg.seeds:
+                _partial_path(cfg, record.dataset_fingerprint, backbone, seed).unlink(
+                    missing_ok=True
+                )
         record.metrics = _aggregate(results)
         record.details["per_seed"] = results
         record.details["class_split"] = {"base": split.base, "val": split.val, "novel": split.novel}
@@ -194,7 +237,22 @@ def _run_backbone(
     def val_sampler(seed: int, shot: int) -> EpisodeSampler:
         return EpisodeSampler(val_y, val_way, shot, mc.train_query, seed=10_000 + seed)
 
+    resumed: list[int] = record.details.setdefault("resumed_seeds", {}).setdefault(p.bb.name, [])
     for seed in cfg.seeds:
+        partial = _partial_path(cfg, record.dataset_fingerprint, p.bb.name, seed)
+        done = _load_partial(partial)
+        if done is not None:
+            log.info(
+                "%s seed=%d: resumed from %s (commit %s)",
+                p.bb.name,
+                seed,
+                partial,
+                done["git_commit"],
+            )
+            out["train"][str(seed)] = done["train"]
+            out["seeds"][str(seed)] = done["results"]
+            resumed.append(seed)
+            continue
         seed_everything(seed)
         tops: dict[str, nn.Module] = {}
         protonet_normalize: dict[str, bool] = {}
@@ -378,6 +436,10 @@ def _run_backbone(
                     summ.ci95,
                 )
         out["seeds"][str(seed)] = seed_res
+        _save_partial(
+            partial,
+            {"train": train_info, "results": seed_res, "git_commit": record.git_commit},
+        )
     return out
 
 

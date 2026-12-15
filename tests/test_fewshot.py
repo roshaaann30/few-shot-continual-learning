@@ -184,3 +184,16 @@ def test_nan_loss_is_detected():
     ep_sampler = EpisodeSampler(y, 4, 9, 1, seed=0)
     with pytest.raises(FloatingPointError):
         learner.train_step(x, ep_sampler.sample(), 4)
+
+
+def test_random_backbone_is_identical_across_builds():
+    from fscl.models.backbones import build_backbone
+
+    torch.manual_seed(123)
+    a = build_backbone("resnet18_random")
+    torch.manual_seed(456)  # global RNG state must not matter
+    b = build_backbone("resnet18_random")
+    for (_, x), (_, y) in zip(
+        a.trunk.state_dict().items(), b.trunk.state_dict().items(), strict=True
+    ):
+        assert torch.equal(x, y)
