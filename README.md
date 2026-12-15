@@ -1,1 +1,91 @@
-# fscl
+# Few-Shot & Continual Learning for Industrial Defects
+
+**Question.** Can a system learn new kinds of industrial defect from a handful of labelled
+images, and keep recognising the defects it learned before?
+
+This repository answers that question experimentally on MVTec AD (73 defect types across
+15 products) and NEU-CLS (6 steel-surface defects). It compares representation sources,
+few-shot learners (prototypes, linear probe, fine-tuning, ProtoNet, MAML/FOMAML/ANIL),
+continual-learning strategies (replay, EWC, LwF and combinations), and a meta-learned
+selector that picks a strategy per learning session. Every number is reproducible from the
+configs in `configs/` and every hypothesis is stated before its result.
+
+## Key results
+
+Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)**.
+
+* **Representation matters most.** On within-product 4-way 5-shot episodes (distinguishing
+  defect types of the same product), frozen features score 42 % from a random network,
+  54 % from ImageNet ResNet-18 and 66 % from self-supervised DINO ViT-S/16. DINO beats
+  supervised DeiT of the same architecture in 18/18 paired comparisons.
+* **In-domain self-supervision did not help:** SimCLR on the 745 base-category images
+  degraded ImageNet features (17/18 comparisons).
+* **Replay stops catastrophic forgetting.** In 5-session few-shot class-incremental learning
+  on MVTec, naive fine-tuning ends at 11 % accuracy (64 points forgotten); keeping two images
+  per class gives 60 %, and replay+EWC 61 %, against 63 % for joint training.
+* **EWC is fragile:** helpful on MVTec, no better than naive fine-tuning on NEU with the
+  same tuned strength.
+* **Negative result:** the adaptive per-session strategy selector always chose replay, and
+  even an oracle selector gains ≤ 2 points. A fixed combination (replay+EWC) is better.
+
+## Quick start
+
+```bash
+# Python 3.12 + uv. On Windows keep the venv and data on short paths (MAX_PATH):
+export UV_PROJECT_ENVIRONMENT="$HOME/fscl-venv" FSCL_DATA_DIR="$HOME/fscl-data"
+uv sync --all-groups
+
+uv run fscl data download mvtec_ad          # ~1.1 GB, pinned mirror revision
+uv run fscl data download neu_cls
+uv run pytest -m "not gpu and not data"     # unit + integration tests, CPU, ~6 min
+
+uv run fscl run configs/continual_smoke.yaml   # minutes; exercises the whole pipeline
+bash scripts/run_all.sh                        # every reported experiment (~8 h, RTX 2050)
+uv run fscl report --out docs/figures          # figures + docs/figures/RESULTS.md
+
+uv run fscl db init && uv run fscl db ingest   # load results into SQLite/PostgreSQL
+uv run fscl api                                # REST API on :8000 (docs at /docs)
+```
+
+Docker (API + PostgreSQL): `cp .env.example .env`, edit it, then `docker compose up`.
+The Docker image and the CI workflow are written but were **not executed** during
+development (no Docker daemon or remote repository available); see REPRODUCIBILITY.md §6.
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| `src/fscl/data` | dataset registry, pinned downloads, class/sample splits, episode sampler, image cache |
+| `src/fscl/models` | backbones split into frozen trunk + tunable `layer4`, cached trunk features |
+| `src/fscl/fewshot` | prototypes, linear probe, fine-tuning, ProtoNet, MAML/FOMAML/ANIL |
+| `src/fscl/continual` | class-incremental learner (NCM, fine-tune, replay, EWC, LwF, combinations), protocol |
+| `src/fscl/adaptive` | session features and the meta-learned strategy selector |
+| `src/fscl/ssl` | SimCLR |
+| `src/fscl/metrics.py` | accuracy, forgetting, BWT/FWT, CIs, Holm adjustment |
+| `src/fscl/experiments` | runners driven by YAML configs; checkpointing; per-seed resume |
+| `src/fscl/tracking.py`, `db/`, `api/` | JSON + MLflow run records, SQLAlchemy/Alembic schema, FastAPI |
+| `src/fscl/viz/report.py` | all figures and result tables, generated from run records |
+| `configs/` | one YAML per experiment; `*_smoke.yaml` for fast checks |
+| `scripts/` | hyper-parameter tuning on non-test data, full pipeline |
+| `tests/` | unit, integration (end-to-end on synthetic data) and platform tests |
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [EXPERIMENTS.md](EXPERIMENTS.md) | results, significance, findings, negative results |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | hypotheses, methods, protocols, metrics, threats to validity |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, data flow, persistence |
+| [docs/DATASETS.md](docs/DATASETS.md) | sources, licences, splits, statistics |
+| [docs/MODELS.md](docs/MODELS.md) | backbones and trained artefacts, intended use, limitations |
+| [docs/API.md](docs/API.md) | REST endpoints and security boundaries |
+| [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) | environment, pinned data, seeds, tuning protocol |
+| [ENGINEERING_DECISIONS.md](ENGINEERING_DECISIONS.md) | design decisions and bugs found by experiments |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | development workflow and quality gates |
+
+## Licences
+
+Code: declared MIT in `pyproject.toml`; add a `LICENSE` file naming the copyright holder
+before publishing. MVTec AD is CC BY-NC-SA 4.0 (non-commercial). NEU-CLS's licence is not
+stated by its distributor; treat it as research-only. Neither dataset is redistributed here;
+see docs/DATASETS.md.
