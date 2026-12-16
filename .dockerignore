@@ -9,3 +9,9 @@ logs
 *.db
 .env
 .docker-data
+tests
+docs
+notebooks
+results/tuning
+reports
+*.log

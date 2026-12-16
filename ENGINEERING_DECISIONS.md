@@ -140,3 +140,48 @@ NULLs, a single 1, in both SQLite and PostgreSQL; migration 0002); a losing inse
 409. On startup the API fails every job still queued/running, since jobs are threads of the
 API process and cannot survive it. This assumes one API process; a separate worker with
 heartbeats is the multi-process design and is not implemented.
+
+## D21. Augmentation happens in image space, before the frozen trunk, via a view bank
+The trunk (ResNet-18 stem to layer3) is frozen and its features are cached, which made
+image-space augmentation impossible: augmenting cached features is not the same thing. Each
+image now gets `V` views (`augment.views`, default 8): view 0 is the plain image, views
+1..V-1 are augmented in pixel space (`fscl.data.augment`) and pushed through the trunk once;
+the `[V, N, 256, 14, 14]` fp16 bank is cached on disk, keyed by policy, V, seed, trunk hash
+and `AUGMENT_VERSION`. Training draws a fresh random view per image per step (base-class
+training, meta-training, fine-tuning on the support set); prototypes and the linear probe
+use every view of the support images; queries and all validation use view 0 only. The cost:
+variety is bounded by V rather than infinite. On-the-fly augmentation would need the trunk
+in every training step (stem to layer3 is roughly three quarters of ResNet-18's FLOPs; the
+slowdown was not measured) although the frozen trunk's outputs differ only through the view.
+MVTec has 1,258 defect images, so 8 views take 1 GB and 13-34 s to build.
+
+Policies avoid mirroring: MVTec's `metal_nut/flip` defect *is* a mirrored nut, so a flip can
+change the label. Known side effects, measured by the ablation rather than assumed harmless:
+a random crop (scale >= 0.75 basic, >= 0.6 extended) can cut a small defect out of a view,
+and reflection padding after arbitrary rotation (extended) mirrors content into corners.
+
+## D22. Hyper-parameters: equal-budget random search on validation categories
+Fine-tuning previously re-tuned a 6-point grid per seed while the meta-learners ran with
+hand-set values: an unequal budget that favoured the baseline. `fscl tune` now gives every
+trainable method the same number of configurations (10), trial 0 being its previous default
+and the rest random draws from a declared search space. Training uses base categories;
+scoring uses validation-category episodes drawn with a different sampler seed from the
+episodes used for checkpoint selection. Selected values go into `method_params` of the
+10-seed config and are fixed for all seeds; fine-tuning no longer re-tunes per seed when
+`method_params.finetune` is set. Limitation: validation has only 6 classes (toothbrush and
+wood), so selection is noisy; failed trials (OOM, divergence) count towards the budget.
+
+## D23. Prediction probabilities are temperature-calibrated or absent
+`/predict` returns the cosine similarity to each prototype, which is not a probability.
+`probability = softmax(cosine / T)` is returned only when `results/calibration/<backbone>.json`
+exists. `T` is fitted by NLL on validation-category episodes; ECE is reported on disjoint
+validation episodes and, for information only, on novel categories. The response states
+whether the request's N-way/K-shot matches the fitted episode sizes, since calibration does
+not transfer to other sizes automatically.
+
+## D24. Prototype models are files keyed by content hash
+A prototype model (class names, L2-normalised prototypes, support counts, backbone) is saved
+to `artifacts/prototype_models/<sha256[:16]>.pt` and cached in memory. Ids are validated as
+16 hex characters before any filesystem access, so a request can never name a path. A
+model built with a different backbone than the server runs is refused (409) rather than
+silently compared in the wrong embedding space.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -109,7 +110,7 @@ def _resnet18(weights: str | None) -> nn.Module:
 def build_backbone(name: str) -> SplitBackbone:
     if name not in BACKBONES:
         raise ValueError(f"unknown backbone {name!r}; choose from {BACKBONES}")
-    torch.hub.set_dir(str(data_dir() / "hub"))
+    torch.hub.set_dir(os.environ.get("FSCL_HUB_DIR") or str(data_dir() / "hub"))
     if name.startswith("resnet18"):
         if name == "resnet18_random":
             # A fixed, documented initialisation: the control must be the same network in

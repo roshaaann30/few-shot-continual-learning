@@ -74,6 +74,43 @@ def _cmd_api(args: argparse.Namespace) -> None:
     uvicorn.run("fscl.api.app:create_app", factory=True, host=args.host, port=args.port)
 
 
+def _cmd_analyze(args: argparse.Namespace) -> None:
+    """Raw per-seed CSV + descriptive statistics + paired tests -> results/analysis/<name>/."""
+    from fscl import analysis as an
+    from fscl.viz.report import latest
+
+    out = Path(args.out) / args.name
+    written: list[str] = []
+    if args.kind == "fewshot":
+        rec = latest("fewshot", args.name)
+        if rec is None:
+            raise SystemExit(f"no finished fewshot record named {args.name}")
+        rows = an.fewshot_rows(rec)
+        written.append(str(an.write_csv(rows, out / "per_seed.csv")))
+        for metric in ("accuracy", "macro_f1", "ms_per_episode"):
+            written.append(
+                str(an.write_csv(an.summary_table(rows, metric), out / f"summary_{metric}.csv"))
+            )
+        written.append(
+            str(
+                an.write_csv(
+                    an.paired_vs(rows, args.reference), out / f"paired_vs_{args.reference}.csv"
+                )
+            )
+        )
+    else:
+        init, base = latest("continual", args.name), latest("continual", args.base)
+        if init is None or base is None:
+            raise SystemExit("both continual records must exist and be finished")
+        ir, br = an.continual_rows(init), an.continual_rows(base)
+        written.append(str(an.write_csv(ir + br, out / "per_seed.csv")))
+        for metric in ("final_acc", "avg_incremental_acc", "forgetting"):
+            res = an.checkpoint_effect(ir, br, metric)
+            written.append(str(an.write_csv(res, out / f"h6_{metric}.csv")))
+            (out / f"h6_{metric}.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+    print(json.dumps({"written": written}, indent=2))
+
+
 def _cmd_calibrate(args: argparse.Namespace) -> None:
     from fscl.experiments.calibrate import run_calibration
 
@@ -144,6 +181,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=_cmd_api)
+
+    p = sub.add_parser("analyze", help="per-seed CSV, statistics and paired tests of a run")
+    p.add_argument("kind", choices=["fewshot", "h6"])
+    p.add_argument("name", help="run name (h6: the ProtoNet-initialised continual run)")
+    p.add_argument("--reference", default="finetune", help="fewshot: method to compare against")
+    p.add_argument("--base", default="continual_mvtec", help="h6: the ImageNet-initialised run")
+    p.add_argument("--out", default="results/analysis")
+    p.set_defaults(func=_cmd_analyze)
 
     p = sub.add_parser("calibrate", help="fit the prediction temperature on validation classes")
     p.add_argument("--backbone", default="resnet18_imagenet")
