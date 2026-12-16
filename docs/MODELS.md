@@ -27,6 +27,11 @@ checks that every non-`fc` key loads.
 | `ssl/resnet18_simclr.pt` | ResNet-18 after 100 SimCLR epochs (160 px crops, AMP) | 745 images of the 46 base-category defect types | fixed schedule (final epoch) |
 | `fewshot/protonet_meta_resnet18_imagenet_s{seed}.pt` | `layer4` after ProtoNet meta-training (5-way 5-shot episodes) | base categories | best validation-episode accuracy |
 
+Selection includes the untrained starting point: for seeds 1 and 2 meta-training never beat it
+on validation, so those two ProtoNet checkpoints are identical to the ImageNet `layer4`
+(ENGINEERING_DECISIONS D19). None of the meta-learned models beats frozen ImageNet
+prototypes on the test categories (EXPERIMENTS.md §2).
+
 MAML/FOMAML/ANIL and fine-tuned models are not saved: they are re-created per run and per
 episode. Models can be registered and versioned through the API (`POST /models`).
 

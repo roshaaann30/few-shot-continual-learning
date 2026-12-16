@@ -20,6 +20,11 @@ Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)*
   supervised DeiT of the same architecture in 18/18 paired comparisons.
 * **In-domain self-supervision did not help:** SimCLR on the 745 base-category images
   degraded ImageNet features (17/18 comparisons).
+* **Plain fine-tuning beats prototypes and every meta-learner, even at 1 shot.** Fine-tuning
+  the last ResNet stage wins all 27 paired (setting × seed) comparisons against frozen
+  prototypes (+5.1 points on average), at ~800× the adaptation cost. ProtoNet, MAML,
+  first-order MAML and ANIL meta-trained on the base categories all lose to frozen ImageNet
+  prototypes (27/27); ordinary supervised training on the same categories helps (+1.6).
 * **Replay stops catastrophic forgetting.** In 5-session few-shot class-incremental learning
   on MVTec, naive fine-tuning ends at 11 % accuracy (64 points forgotten); keeping two images
   per class gives 60 %, and replay+EWC 61 %, against 63 % for joint training.
@@ -27,6 +32,9 @@ Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)*
   same tuned strength.
 * **Negative result:** the adaptive per-session strategy selector always chose replay, and
   even an oracle selector gains ≤ 2 points. A fixed combination (replay+EWC) is better.
+* **Negative result:** starting the continual learner from a ProtoNet meta-trained network
+  lowered final accuracy by 2–6 points for most strategies (one checkpoint tested; see
+  EXPERIMENTS.md §5 for why only one).
 
 ## Quick start
 

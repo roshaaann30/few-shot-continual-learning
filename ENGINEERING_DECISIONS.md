@@ -114,3 +114,19 @@ The random-init control drew its weights from the global RNG at build time, so i
 different network in every run. It is now built under `torch.manual_seed(0)` in a forked RNG.
 The `fewshot_representations` results produced before this fix used one (unrecorded) random
 initialisation; they are a valid sample of a random network but not bit-for-bit reproducible.
+
+## D18. Long paths on Windows go through `long_path()`
+Two full runs crashed with a `FileNotFoundError` on write, once for a per-seed partial and
+once when MLflow copied a run record: the absolute paths reached 260 characters, Windows'
+MAX_PATH, in this deeply nested checkout. Enabling `LongPathsEnabled` is a system setting we
+do not change for the user. Instead `fscl.utils.long_path()` adds the `\?\` extended-length
+prefix to paths of 240+ characters, and every write and read under `results/`, checkpoints
+and report figures goes through it. The MLflow mirror is also wrapped so that it can never
+fail a run whose JSON record has already been saved.
+
+## D19. Meta-learner checkpoint selection may keep the untrained weights
+Validation-based selection includes iteration 0. When meta-training never beats the
+starting point on the validation categories, the "meta-trained" checkpoint equals the
+ImageNet weights. This happened for ProtoNet on 2 of 3 seeds. We kept the rule (it is
+the honest early-stopping choice) and report the consequence: H6 effectively tests one
+checkpoint (EXPERIMENTS.md §5).

@@ -127,8 +127,11 @@ class Tracker:
             rec.details["error"] = repr(exc)
         path = save_record(rec)
         if self._mlflow is not None:
-            self.log_metrics(_flatten(rec.metrics))
-            self._mlflow.log_artifact(str(path))
+            try:  # the JSON record above is authoritative; MLflow is a convenience mirror
+                self.log_metrics(_flatten(rec.metrics))
+                self._mlflow.log_artifact(str(long_path(path)))
+            except Exception as err:  # never fail a completed, saved run on the mirror
+                log.warning("MLflow mirror of %s failed: %r", rec.run_id, err)
             self._mlflow.end_run(status="FAILED" if exc_type else "FINISHED")
         log.info("run %s %s -> %s", rec.run_id, rec.status, path)
 
