@@ -130,3 +130,13 @@ starting point on the validation categories, the "meta-trained" checkpoint equal
 ImageNet weights. This happened for ProtoNet on 2 of 3 seeds. We kept the rule (it is
 the honest early-stopping choice) and report the consequence: H6 effectively tests one
 checkpoint (EXPERIMENTS.md §5).
+
+## D20. One active job is a database constraint; interrupted jobs fail on startup
+Found by stress-testing the API (EVALUATION.md): three simultaneous `POST /experiments` were
+all accepted, because "nothing is active" was checked before inserting (a race), and a crash
+mid-job left the job `running` for ever, so every later submission got 409. Now `jobs.active`
+is 1 for the queued/running job and NULL otherwise, under a unique constraint (any number of
+NULLs, a single 1, in both SQLite and PostgreSQL; migration 0002); a losing insert becomes
+409. On startup the API fails every job still queued/running, since jobs are threads of the
+API process and cannot survive it. This assumes one API process; a separate worker with
+heartbeats is the multi-process design and is not implemented.

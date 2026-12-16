@@ -21,6 +21,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from fscl import __version__
@@ -85,17 +86,34 @@ def _run_job(job_id: int, config_path: Path) -> None:
                 ingest_record(s, record_as_json(rec))
                 job = s.get(JobRow, job_id)
                 assert job is not None
-                job.status, job.run_id = "finished", rec.run_id
+                job.status, job.run_id, job.active = "finished", rec.run_id, None
         except Exception as exc:  # report every failure through the job record
             log.exception("job %s failed", job_id)
             with session_scope() as s:
                 job = s.get(JobRow, job_id)
                 assert job is not None
-                job.status, job.error = "failed", repr(exc)[:2000]
+                job.status, job.error, job.active = "failed", repr(exc)[:2000], None
+
+
+def recover_interrupted_jobs() -> int:
+    """Fail jobs left queued/running by a previous server process; return how many.
+
+    Jobs run in threads of the API process, so none can survive a restart. Without this,
+    a crash mid-job would leave an active job behind and the API would refuse every new
+    experiment. Assumes one API process; a separate worker with heartbeats is the
+    multi-process design (EVALUATION.md, Fix 3).
+    """
+    with session_scope() as s:
+        stale = s.scalars(select(JobRow).where(JobRow.status.in_(["queued", "running"]))).all()
+        for job in stale:
+            job.status, job.error, job.active = "failed", "interrupted: server restarted", None
+        return len(stale)
 
 
 def create_app() -> FastAPI:
     init_db()
+    if n := recover_interrupted_jobs():
+        log.warning("marked %d interrupted job(s) as failed", n)
     app = FastAPI(title="FSCL — Few-Shot & Continual Learning API", version=__version__)
 
     @app.get("/health")
@@ -164,9 +182,13 @@ def create_app() -> FastAPI:
             select(func.count()).select_from(JobRow).where(JobRow.status.in_(["queued", "running"]))
         ):
             raise HTTPException(409, "another experiment is queued or running")
-        job = JobRow(config_name=req.config)
+        job = JobRow(config_name=req.config, active=1)
         db.add(job)
-        db.flush()
+        try:
+            db.flush()  # the check above is a fast path; the unique constraint is the guarantee
+        except IntegrityError as exc:  # lost a race with a concurrent request
+            db.rollback()
+            raise HTTPException(409, "another experiment is queued or running") from exc
         job_id = job.id
         db.commit()
         threading.Thread(target=_run_job, args=(job_id, path), daemon=True).start()

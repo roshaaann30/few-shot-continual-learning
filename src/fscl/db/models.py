@@ -130,10 +130,15 @@ class ModelVersionRow(Base):
 
 class JobRow(Base):
     __tablename__ = "jobs"
+    __table_args__ = (UniqueConstraint("active", name="uq_jobs_active"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     config_name: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    # 1 while queued/running, NULL once finished or failed. The unique constraint admits any
+    # number of NULLs but a single 1, so the database itself guarantees at most one active
+    # job, even when requests race (ENGINEERING_DECISIONS D20).
+    active: Mapped[int | None] = mapped_column(Integer, nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
     error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

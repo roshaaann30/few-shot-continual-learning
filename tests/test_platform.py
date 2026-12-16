@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -226,6 +227,79 @@ def test_second_experiment_rejected_while_one_is_active(client: TestClient):
     r = client.post("/experiments", json={"config": "tiny_continual"})
     assert r.status_code == 409
     assert "queued or running" in r.json()["detail"]
+
+
+def _hold_jobs(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Replace the job body with one that stays active until released (no GPU work)."""
+    import threading
+
+    import fscl.api.app as api
+
+    release = threading.Event()
+    monkeypatch.setattr(api, "_run_job", lambda job_id, path: release.wait(30))
+    return release
+
+
+def test_restart_fails_interrupted_jobs_and_unblocks_submissions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Regression: a crash mid-job used to leave it 'running' and block the API forever."""
+    from fscl.api.app import create_app
+    from fscl.db.models import JobRow
+    from fscl.db.session import session_scope
+
+    with session_scope() as db:
+        db.add(JobRow(config_name="tiny_continual", status="running", active=1))
+        db.add(JobRow(config_name="tiny_continual", status="queued", active=None))
+    assert client.post("/experiments", json={"config": "tiny_continual"}).status_code == 409
+
+    restarted = TestClient(create_app())  # a new server process starting up
+    for job_id in (1, 2):
+        job = restarted.get(f"/jobs/{job_id}").json()
+        assert job["status"] == "failed"
+        assert job["error"] == "interrupted: server restarted"
+    release = _hold_jobs(monkeypatch)
+    try:
+        assert restarted.post("/experiments", json={"config": "tiny_continual"}).status_code == 202
+    finally:
+        release.set()
+
+
+def test_concurrent_submissions_admit_exactly_one(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Regression: simultaneous POSTs all passed the 'nothing active' check and all ran."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    release = _hold_jobs(monkeypatch)
+    try:
+        with ThreadPoolExecutor(10) as pool:
+            codes = list(
+                pool.map(
+                    lambda _: (
+                        client.post("/experiments", json={"config": "tiny_continual"}).status_code
+                    ),
+                    range(10),
+                )
+            )
+        assert sorted(codes) == [202] + [409] * 9
+    finally:
+        release.set()
+
+
+def test_database_rejects_a_second_active_job(client: TestClient):
+    """The guarantee holds below the API: two active rows violate the unique constraint."""
+    from sqlalchemy.exc import IntegrityError
+
+    from fscl.db.models import JobRow
+    from fscl.db.session import session_scope
+
+    with session_scope() as db:
+        db.add(JobRow(config_name="a", status="finished", active=None))
+        db.add(JobRow(config_name="b", status="failed", active=None))  # NULLs never collide
+        db.add(JobRow(config_name="c", status="running", active=1))
+    with pytest.raises(IntegrityError), session_scope() as db:
+        db.add(JobRow(config_name="d", status="queued", active=1))
 
 
 def test_report_orders_mixed_and_within_product_settings():

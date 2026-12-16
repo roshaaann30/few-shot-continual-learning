@@ -26,7 +26,12 @@ Read endpoints are open; endpoints marked 🔒 require the key when one is confi
   that must resolve to an existing file *inside* `artifacts/` (traversal and absolute paths are
   rejected with 422). Datasets are registered by registry name only.
 * **One job at a time.** A second `POST /experiments` while one is queued or running returns 409,
-  protecting the single GPU.
+  protecting the single GPU. The database enforces this (a unique `jobs.active` slot), so it
+  holds even when requests arrive simultaneously.
+* **Restart recovery.** Jobs run inside the API process, so a restart ends them. On startup the
+  API marks any job still `queued`/`running` as `failed` with
+  `error: "interrupted: server restarted"`; resubmit it if needed. This assumes a single
+  API process.
 * Secrets come from the environment (`.env` for Docker Compose, git-ignored).
 
 ## Endpoints
