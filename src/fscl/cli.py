@@ -74,6 +74,46 @@ def _cmd_api(args: argparse.Namespace) -> None:
     uvicorn.run("fscl.api.app:create_app", factory=True, host=args.host, port=args.port)
 
 
+def _cmd_calibrate(args: argparse.Namespace) -> None:
+    from fscl.experiments.calibrate import run_calibration
+
+    res = run_calibration(args.backbone, episodes=args.episodes, device=args.device)
+    keys = ("temperature", "ece_before", "ece_after", "heldout_validation", "novel_report_only")
+    print(json.dumps({k: res[k] for k in keys}, indent=2))
+
+
+def _cmd_predict(args: argparse.Namespace) -> None:
+    """Episodic prediction from local files: ``--support DIR`` holds one folder per class."""
+    from fscl.inference import InferenceEngine, decode_upload, validate_labels
+
+    engine = InferenceEngine(backbone=args.backbone, device=args.device)
+    support = [
+        (cls_dir.name, f)
+        for cls_dir in sorted(Path(args.support).iterdir())
+        if cls_dir.is_dir()
+        for f in sorted(cls_dir.iterdir())
+        if f.is_file()
+    ]
+    labels = [lab for lab, _ in support]
+    classes = validate_labels(labels, len(support))
+    s_imgs = [decode_upload(f.read_bytes(), engine.resolution, str(f)) for _, f in support]
+    q_imgs = [decode_upload(Path(q).read_bytes(), engine.resolution, q) for q in args.query]
+    import torch
+    import torch.nn.functional as F
+
+    emb = engine.embed(s_imgs + q_imgs)
+    s, q = emb[: len(s_imgs)], emb[len(s_imgs) :]
+    y = torch.tensor([classes.index(lab) for lab in labels])
+    protos = F.normalize(torch.stack([s[y == c].mean(0) for c in range(len(classes))]), dim=1)
+    preds = engine.score(q, protos, classes)
+    shots = sorted({labels.count(c) for c in classes})
+    out = {
+        "predictions": [{"query": qp, **pr} for qp, pr in zip(args.query, preds, strict=True)],
+        "calibration": engine.calibration_info(len(classes), shots),
+    }
+    print(json.dumps(out, indent=2))
+
+
 def _cmd_db(args: argparse.Namespace) -> None:
     from fscl.db.session import ingest_results, init_db
 
@@ -104,6 +144,19 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=_cmd_api)
+
+    p = sub.add_parser("calibrate", help="fit the prediction temperature on validation classes")
+    p.add_argument("--backbone", default="resnet18_imagenet")
+    p.add_argument("--episodes", type=int, default=300)
+    p.add_argument("--device", default="auto")
+    p.set_defaults(func=_cmd_calibrate)
+
+    p = sub.add_parser("predict", help="few-shot prediction for local images")
+    p.add_argument("--support", required=True, help="directory with one sub-folder per class")
+    p.add_argument("--query", nargs="+", required=True, help="query image files")
+    p.add_argument("--backbone", default="resnet18_imagenet")
+    p.add_argument("--device", default="auto")
+    p.set_defaults(func=_cmd_predict)
 
     p = sub.add_parser("db", help="initialise database / ingest JSON run records")
     p.add_argument("action", choices=["init", "ingest"])

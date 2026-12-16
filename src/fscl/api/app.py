@@ -1,16 +1,19 @@
-"""FastAPI backend: datasets, experiment jobs, runs, comparisons, learning history, models.
+"""FastAPI backend: datasets, jobs, runs, comparisons, history, models and prediction.
 
 Security model
 --------------
 * No endpoint accepts a filesystem path. Datasets are addressed by registry name,
   experiments by the *name* of a vetted YAML file in ``configs/`` (``^[a-z0-9_]+$``),
   model checkpoints by an id that must resolve inside the artifacts directory.
-* Mutating endpoints require ``X-API-Key`` when ``FSCL_API_KEY`` is set.
+* Mutating and compute-bearing endpoints (every POST) require ``X-API-Key`` when
+  ``FSCL_API_KEY`` is set; the key is compared in constant time.
+* Uploads are size-limited and decoded only after format and integrity checks.
 * At most one experiment job runs at a time (GPU is a single shared resource).
 """
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import re
@@ -50,7 +53,7 @@ DB = Annotated[Session, Depends(get_session)]
 
 def require_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
     expected = os.environ.get("FSCL_API_KEY")
-    if expected and x_api_key != expected:
+    if expected and not hmac.compare_digest((x_api_key or "").encode(), expected.encode()):
         raise HTTPException(401, "invalid or missing API key")
 
 
@@ -119,6 +122,10 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    from fscl.api.predict import build_router
+
+    app.include_router(build_router(require_key), tags=["prediction"])
 
     # ------------------------------------------------------------------ datasets
     @app.get("/datasets")

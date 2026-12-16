@@ -1,0 +1,30 @@
+{
+  "temperature": 0.04368686303496361,
+  "n_way": 5,
+  "k_shots": [
+    1,
+    5
+  ],
+  "ece_before": 0.38675905931302657,
+  "ece_after": 0.05925489686216803,
+  "fitted_on": "mvtec_ad validation categories ['toothbrush/defective', 'wood/color', 'wood/combined', 'wood/hole', 'wood/liquid', 'wood/scratch']",
+  "backbone": "resnet18_imagenet",
+  "episodes_per_shot": 300,
+  "heldout_validation": {
+    "ece_T1": 0.38675905931302657,
+    "ece_calibrated": 0.05925489686216803,
+    "nll_T1": 1.4853309392929077,
+    "nll_calibrated": 1.0008069276809692,
+    "accuracy": 0.6176666617393494,
+    "n_queries": 15000
+  },
+  "novel_report_only": {
+    "ece_T1": 0.515470874146482,
+    "ece_calibrated": 0.07425550549089248,
+    "nll_T1": 1.3401740789413452,
+    "nll_calibrated": 0.5040483474731445,
+    "accuracy": 0.7794666886329651,
+    "n_queries": 15000
+  },
+  "git_commit": "1ed014e-dirty"
+}
