@@ -116,25 +116,43 @@ def finetune_predict(
     lr_top: float = 1e-4,
     lr_head: float = 1e-2,
     tune_top: bool = True,
+    weight_decay: float = 0.0,
+    s_views: torch.Tensor | None = None,
+    gen: torch.Generator | None = None,
 ) -> torch.Tensor:
-    """Fine-tune a copy of ``top`` + cosine head on the support set only."""
+    """Fine-tune a copy of ``top`` + cosine head on the support set only.
+
+    With ``s_views`` (``[V, n, ...]``, augmented views of the support images, view 0 =
+    ``s_feats``) every step trains on a freshly drawn view of each support image, and the
+    head is initialised from the prototypes of all views.
+    """
     model = copy.deepcopy(top).to(device)
     s_feats, q_feats = s_feats.to(device).float(), q_feats.to(device).float()
     s_y = s_y.to(device)
+    views = None if s_views is None or len(s_views) == 1 else s_views.to(device).float()
     with torch.no_grad():
         model.eval()
-        head = CosineClassifier(compute_prototypes(model(s_feats), s_y, n_way)).to(device)
+        if views is None:
+            protos = compute_prototypes(model(s_feats), s_y, n_way)
+        else:
+            protos = compute_prototypes(model(views.flatten(0, 1)), s_y.repeat(len(views)), n_way)
+        head = CosineClassifier(protos).to(device)
     groups: list[dict[str, object]] = [{"params": head.parameters(), "lr": lr_head}]
     if tune_top:
         groups.append({"params": model.parameters(), "lr": lr_top})
     else:
         model.requires_grad_(False)
-    opt = torch.optim.Adam(groups)
+    opt = torch.optim.Adam(groups, weight_decay=weight_decay)
     model.train()
     set_bn_eval(model)
+    rows = torch.arange(len(s_y), device=device)
     for _ in range(steps):
+        x = s_feats
+        if views is not None:
+            pick = torch.randint(len(views), (len(s_y),), generator=gen).to(device)
+            x = views[pick, rows]
         opt.zero_grad()
-        F.cross_entropy(head(model(s_feats)), s_y).backward()
+        F.cross_entropy(head(model(x)), s_y).backward()
         opt.step()
     model.eval()
     with torch.no_grad():

@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -37,7 +38,7 @@ from fscl.config import ContinualConfig
 from fscl.continual.learner import CLConfig, ContinualLearner, joint_upper_bound
 from fscl.continual.protocol import SequenceResult, Session, build_sessions, run_sequence
 from fscl.data.splits import MVTEC_CLASS_SPLIT, sample_split
-from fscl.experiments.common import Prepared, checkpoint_path, load_checkpoint, prepare
+from fscl.experiments.common import Prepared, load_checkpoint, prepare
 from fscl.metrics import continual_summary, seed_summary
 from fscl.tracking import RunRecord, Tracker
 from fscl.utils import get_device, peak_gpu_mb, seed_everything
@@ -86,10 +87,21 @@ def make_sessions(cfg: ContinualConfig, p: Prepared, seed: int) -> list[Session]
     return build_sessions(groups, p.labels, mask)
 
 
+def init_checkpoint_for(cfg: ContinualConfig, backbone: str, seed: int) -> Path | None:
+    """The ProtoNet checkpoint that initialises run ``seed`` (None for ImageNet init)."""
+    if cfg.init_top != "protonet_meta":
+        return None
+    from fscl.experiments.fewshot import protonet_checkpoint
+
+    i = cfg.seeds.index(seed) if seed in cfg.seeds else seed
+    ck = cfg.init_checkpoints[i % len(cfg.init_checkpoints)]
+    return protonet_checkpoint(cfg.init_source, backbone, ck, trained=cfg.init_trained)
+
+
 def _initial_top(cfg: ContinualConfig, p: Prepared, seed: int) -> nn.Module:
     top = p.bb.fresh_top()
-    if cfg.init_top == "protonet_meta":
-        ckpt = checkpoint_path("fewshot", f"protonet_meta_{p.bb.name}_s{seed % 3}.pt")
+    ckpt = init_checkpoint_for(cfg, p.bb.name, seed)
+    if ckpt is not None:
         load_checkpoint(ckpt, top)
     return top
 
@@ -199,6 +211,10 @@ def run_continual(cfg: ContinualConfig) -> RunRecord:
                 },
             }
         per_seed: dict[str, dict[str, Any]] = {}
+        if cfg.init_top == "protonet_meta":
+            record.details["init_checkpoints"] = {
+                str(seed): str(init_checkpoint_for(cfg, p.bb.name, seed)) for seed in cfg.seeds
+            }
         for seed in cfg.seeds:
             seed_everything(seed)
             sessions = make_sessions(cfg, p, seed)

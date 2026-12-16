@@ -11,9 +11,15 @@ import torch
 from torch import nn
 
 from fscl import __version__
+from fscl.config import AugmentConfig
 from fscl.data.images import load_image_tensor
 from fscl.data.registry import Dataset, load_dataset
-from fscl.models.backbones import SplitBackbone, build_backbone, cached_trunk_features
+from fscl.models.backbones import (
+    SplitBackbone,
+    build_backbone,
+    cached_trunk_features,
+    cached_view_features,
+)
 from fscl.utils import artifacts_dir, long_path
 
 log = logging.getLogger(__name__)
@@ -28,6 +34,11 @@ class Prepared:
     class_names: list[str]
     feats: torch.Tensor  # trunk features per record (CPU, fp16)
     bb: SplitBackbone
+    resolution: int = 224
+
+    @property
+    def cache_key(self) -> str:
+        return f"{self.ds.name}_{self.ds.fingerprint()}_{self.resolution}"
 
 
 def prepare(dataset: str, backbone: str, resolution: int, device: torch.device) -> Prepared:
@@ -38,7 +49,17 @@ def prepare(dataset: str, backbone: str, resolution: int, device: torch.device) 
     images = load_image_tensor(ds, resolution)
     bb = build_backbone(backbone)
     feats = cached_trunk_features(bb, images, f"{ds.name}_{ds.fingerprint()}_{resolution}", device)
-    return Prepared(ds, labels, names, feats, bb)
+    return Prepared(ds, labels, names, feats, bb, resolution)
+
+
+def prepare_views(p: Prepared, augment: AugmentConfig, device: torch.device) -> torch.Tensor:
+    """``[V, N, ...]`` trunk features; ``V = 1`` (the plain features) without augmentation."""
+    if augment.policy == "none":
+        return p.feats.unsqueeze(0)
+    images = load_image_tensor(p.ds, p.resolution)
+    return cached_view_features(
+        p.bb, images, p.cache_key, device, augment.policy, augment.views, augment.seed
+    )
 
 
 def checkpoint_path(*parts: str) -> Path:

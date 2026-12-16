@@ -159,15 +159,68 @@ def compute_trunk_features(
     return torch.cat(out)
 
 
-def cached_trunk_features(
-    bb: SplitBackbone, images: torch.Tensor, dataset_key: str, device: torch.device
-) -> torch.Tensor:
-    """Trunk features cached on disk, keyed by dataset fingerprint and backbone weights."""
+def _trunk_digest(bb: SplitBackbone) -> str:
     h = hashlib.sha256()
     for k, v in sorted(bb.trunk.state_dict().items()):
         h.update(k.encode())
         h.update(v.float().sum().item().hex().encode())
-    path = data_dir() / "cache" / f"trunk_{dataset_key}_{bb.name}_{h.hexdigest()[:10]}.pt"
+    return h.hexdigest()[:10]
+
+
+@torch.no_grad()
+def cached_view_features(
+    bb: SplitBackbone,
+    images: torch.Tensor,
+    dataset_key: str,
+    device: torch.device,
+    policy: str,
+    views: int,
+    seed: int,
+    batch_size: int = 64,
+) -> torch.Tensor:
+    """Trunk features of ``views`` augmented copies of every image: ``[views, N, ...]`` fp16.
+
+    View 0 is the un-augmented image (identical to :func:`cached_trunk_features`); views
+    ``1..views-1`` are image-space augmentations (:mod:`fscl.data.augment`) drawn from a
+    generator seeded by ``(seed, view)``, so the bank is reproducible. Augmentation happens
+    *before* the frozen trunk; training then samples a view per image per step, so variety
+    is bounded by ``views`` (documented in ENGINEERING_DECISIONS D21).
+    """
+    from fscl.data.augment import AUGMENT_VERSION, augment_images
+
+    if views < 1:
+        raise ValueError("views must be >= 1")
+    plain = cached_trunk_features(bb, images, dataset_key, device)
+    if views == 1 or policy == "none":
+        return plain.unsqueeze(0)
+    name = (
+        f"views_{dataset_key}_{bb.name}_{_trunk_digest(bb)}_{policy}_v{views}_s{seed}"
+        f"_a{AUGMENT_VERSION}.pt"
+    )
+    path = data_dir() / "cache" / name
+    if path.exists():
+        return torch.load(path, weights_only=True)
+    log.info("computing %d %s views of %s (%s)", views - 1, policy, dataset_key, bb.name)
+    trunk = bb.trunk.to(device).eval()
+    out = torch.empty((views, *plain.shape), dtype=torch.float16)
+    out[0] = plain
+    for v in range(1, views):
+        gen = torch.Generator().manual_seed(seed * 1_000 + v)
+        for i in range(0, len(images), batch_size):
+            x = augment_images(images[i : i + batch_size].to(device), policy, gen)  # type: ignore[arg-type]
+            with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
+                out[v, i : i + batch_size] = trunk(x).half().cpu()
+    trunk.cpu()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(out, path)
+    return out
+
+
+def cached_trunk_features(
+    bb: SplitBackbone, images: torch.Tensor, dataset_key: str, device: torch.device
+) -> torch.Tensor:
+    """Trunk features cached on disk, keyed by dataset fingerprint and backbone weights."""
+    path = data_dir() / "cache" / f"trunk_{dataset_key}_{bb.name}_{_trunk_digest(bb)}.pt"
     if path.exists():
         return torch.load(path, weights_only=True)
     log.info("computing %s trunk features for %s", bb.name, dataset_key)

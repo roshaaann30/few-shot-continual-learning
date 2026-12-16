@@ -24,6 +24,27 @@ FewShotMethod = Literal[
 ]
 TUNABLE_METHODS = {"finetune", "supervised_base", "protonet_meta", "maml", "fomaml", "anil"}
 
+# Hyper-parameters each method accepts in ``method_params`` (and that ``fscl tune`` searches).
+_MAML_KEYS = (
+    "outer_lr",
+    "inner_lr",
+    "inner_lr_top",
+    "inner_steps",
+    "meta_batch",
+    "iterations",
+    "weight_decay",
+)
+METHOD_PARAM_KEYS: dict[str, tuple[str, ...]] = {
+    "protonet_frozen": (),
+    "linear_probe": ("lr", "steps", "weight_decay"),
+    "finetune": ("steps", "lr_top", "lr_head", "weight_decay"),
+    "supervised_base": ("lr", "epochs", "weight_decay"),
+    "protonet_meta": ("lr", "weight_decay", "iterations", "train_shot"),
+    "maml": _MAML_KEYS,
+    "fomaml": _MAML_KEYS,
+    "anil": tuple(k for k in _MAML_KEYS if k != "inner_lr_top"),
+}
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -51,6 +72,26 @@ class FineTuneGrid(_Strict):
     lr_head: float = 1e-2
 
 
+class AugmentConfig(_Strict):
+    """Training-time image augmentation (see :mod:`fscl.data.augment`)."""
+
+    policy: Literal["none", "basic", "extended"] = "none"
+    views: int = Field(8, ge=2, le=32)  # augmented views per image in the feature bank
+    seed: int = 0
+
+
+def _check_method_params(params: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    for method, kv in params.items():
+        if method not in METHOD_PARAM_KEYS:
+            raise ValueError(f"method_params: unknown method {method!r}")
+        bad = set(kv) - set(METHOD_PARAM_KEYS[method])
+        if bad:
+            raise ValueError(f"method_params[{method}]: unknown keys {sorted(bad)}")
+        if any(not isinstance(v, int | float) or v < 0 for v in kv.values()):
+            raise ValueError(f"method_params[{method}]: values must be non-negative numbers")
+    return params
+
+
 class FewShotConfig(_Strict):
     kind: Literal["fewshot"] = "fewshot"
     name: str
@@ -68,7 +109,20 @@ class FewShotConfig(_Strict):
     seeds: list[int] = [0, 1, 2]
     meta: MetaTrainConfig = MetaTrainConfig()
     finetune: FineTuneGrid = FineTuneGrid()
+    # Per-method hyper-parameters (e.g. from ``fscl tune``). A method listed here uses these
+    # values instead of the defaults above; fine-tuning then skips its per-seed grid.
+    method_params: dict[str, dict[str, float]] = {}
+    augment: AugmentConfig = AugmentConfig()
+    # Restrict the evaluated settings (keys like "5w1s", "wc4w5s"); None = all combinations.
+    settings: list[str] | None = None
+    # Also save, per seed, the best ProtoNet checkpoint *after* training (iteration >= 1).
+    save_trained_checkpoints: bool = False
     device: str = "auto"
+
+    @field_validator("method_params")
+    @classmethod
+    def _method_params(cls, v: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+        return _check_method_params(v)
 
     @field_validator("dataset")
     @classmethod
@@ -100,6 +154,33 @@ class FewShotConfig(_Strict):
         return v
 
 
+class TuneConfig(_Strict):
+    """Equal-budget random search on validation categories (``fscl tune``)."""
+
+    kind: Literal["tune"] = "tune"
+    name: str
+    dataset: str = "mvtec_ad"
+    resolution: int = Field(224, ge=32)
+    backbone: str = "resnet18_imagenet"
+    methods: list[FewShotMethod]
+    trials: int = Field(10, ge=1)  # configurations per method: the same for every method
+    seed: int = 100  # tuning seed: disjoint from evaluation seeds
+    score_shots: list[int] = [1, 5]  # validation score = mean accuracy over these K
+    score_way: int = Field(5, ge=2)
+    score_episodes: int = Field(150, ge=10)
+    n_query: int = Field(5, ge=1)
+    meta: MetaTrainConfig = MetaTrainConfig()
+    device: str = "auto"
+
+    @field_validator("methods")
+    @classmethod
+    def _tunable(cls, v: list[str]) -> list[str]:
+        empty = [m for m in v if not METHOD_PARAM_KEYS[m]]
+        if empty:
+            raise ValueError(f"methods without hyper-parameters cannot be tuned: {empty}")
+        return v
+
+
 class ContinualConfig(_Strict):
     kind: Literal["continual"] = "continual"
     name: str
@@ -107,6 +188,13 @@ class ContinualConfig(_Strict):
     resolution: int = Field(224, ge=32)
     backbone: str = "resnet18_imagenet"
     init_top: Literal["imagenet", "protonet_meta"] = "imagenet"
+    # ProtoNet initialisation: checkpoints of the few-shot config ``init_source``; seed index
+    # i uses checkpoint ``init_checkpoints[i % len]`` (several independently meta-trained
+    # networks, so results are not conditional on one checkpoint). ``init_trained`` uses the
+    # best checkpoint after >= 1 training iteration rather than the validation-selected one.
+    init_source: str = "fewshot_main"
+    init_checkpoints: list[int] = [0, 1, 2]
+    init_trained: bool = False
     protocol: Literal["mvtec_fscil", "neu_cil"] = "mvtec_fscil"
     shots: int = Field(5, ge=1)
     min_test: int = Field(3, ge=1)
@@ -156,7 +244,7 @@ class SSLConfig(_Strict):
     device: str = "auto"
 
 
-AnyConfig = FewShotConfig | ContinualConfig | SSLConfig
+AnyConfig = FewShotConfig | ContinualConfig | SSLConfig | TuneConfig
 
 
 def load_config(path: str | Path) -> AnyConfig:
@@ -167,6 +255,7 @@ def load_config(path: str | Path) -> AnyConfig:
         "fewshot": FewShotConfig,
         "continual": ContinualConfig,
         "ssl": SSLConfig,
+        "tune": TuneConfig,
     }
     if raw["kind"] not in kinds:
         raise ValueError(f"{path}: unknown kind {raw['kind']!r}")

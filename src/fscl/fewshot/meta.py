@@ -25,6 +25,7 @@ import copy
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 import numpy as np
 import torch
@@ -39,16 +40,26 @@ from fscl.utils import Timer
 log = logging.getLogger(__name__)
 
 
+class Features(Protocol):
+    """Anything indexable like a feature tensor: a tensor, or an augmented-view indexer."""
+
+    def __getitem__(self, idx: Any) -> torch.Tensor: ...
+
+
 @dataclass
 class MetaTrainResult:
     best_val_acc: float
     best_iteration: int
     history: list[dict[str, float]] = field(default_factory=list)
+    # Best checkpoint *after* some training (iteration >= 1). Selection may legitimately keep
+    # iteration 0 (no training); studies of "a meta-trained network" need this one (D19).
+    best_trained_val_acc: float = float("-inf")
+    best_trained_iteration: int = -1
     train_seconds: float = 0.0
 
 
 def _gather(
-    feats: torch.Tensor, ep: Episode, device: torch.device
+    feats: Features, ep: Episode, device: torch.device
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     return (
         feats[ep.support_idx].to(device).float(),
@@ -62,12 +73,17 @@ class ProtoNetLearner:
     """Prototypical Networks (Snell et al., 2017) with squared Euclidean distance."""
 
     def __init__(
-        self, top: nn.Module, device: torch.device, lr: float = 1e-4, normalize: bool = False
+        self,
+        top: nn.Module,
+        device: torch.device,
+        lr: float = 1e-4,
+        normalize: bool = False,
+        weight_decay: float = 0.0,
     ) -> None:
         self.top = top.to(device)
         self.device = device
         self.normalize = normalize
-        self.opt = torch.optim.Adam(self.top.parameters(), lr=lr)
+        self.opt = torch.optim.Adam(self.top.parameters(), lr=lr, weight_decay=weight_decay)
 
     def episode_loss(
         self, s: torch.Tensor, sy: torch.Tensor, q: torch.Tensor, qy: torch.Tensor, n_way: int
@@ -80,7 +96,7 @@ class ProtoNetLearner:
         loss = F.cross_entropy(logits, qy)
         return loss, float((logits.argmax(1) == qy).float().mean())
 
-    def train_step(self, feats: torch.Tensor, ep: Episode, n_way: int) -> tuple[float, float]:
+    def train_step(self, feats: Features, ep: Episode, n_way: int) -> tuple[float, float]:
         self.top.train()
         set_bn_eval(self.top)
         s, sy, q, qy = _gather(feats, ep, self.device)
@@ -125,6 +141,7 @@ class MAMLLearner:
         meta_batch: int = 2,
         inner_lr_top: float | None = None,
         max_grad_norm: float = 10.0,
+        weight_decay: float = 0.0,
     ) -> None:
         if inner not in ("all", "head"):
             raise ValueError("inner must be 'all' or 'head'")
@@ -137,7 +154,7 @@ class MAMLLearner:
         self.inner_lr_top = inner_lr if inner_lr_top is None else inner_lr_top
         self.max_grad_norm = max_grad_norm
         self.second_order, self.meta_batch = second_order, meta_batch
-        self.opt = torch.optim.Adam(self.top.parameters(), lr=outer_lr)
+        self.opt = torch.optim.Adam(self.top.parameters(), lr=outer_lr, weight_decay=weight_decay)
         self.buffers = dict(self.top.named_buffers())
 
     @property
@@ -184,7 +201,7 @@ class MAMLLearner:
             accs.append(float((logits.argmax(1) == qy).float().mean()))
         return total / len(episodes), float(np.mean(accs))
 
-    def train_step(self, feats: torch.Tensor, sampler: EpisodeSampler) -> tuple[float, float]:
+    def train_step(self, feats: Features, sampler: EpisodeSampler) -> tuple[float, float]:
         self.top.train()
         set_bn_eval(self.top)
         batch = [_gather(feats, sampler.sample(), self.device) for _ in range(self.meta_batch)]
@@ -224,10 +241,13 @@ def meta_train(
     module: nn.Module,
     iterations: int,
     val_every: int,
+    trained_state: dict[str, dict[str, torch.Tensor]] | None = None,
 ) -> tuple[MetaTrainResult, dict[str, torch.Tensor]]:
     """Generic meta-training loop with validation-based checkpoint selection.
 
-    Returns the best state dict (by validation accuracy; never by test accuracy).
+    Returns the best state dict (by validation accuracy; never by test accuracy). If
+    ``trained_state`` is given, its ``"state"`` entry receives the best state among
+    iterations >= 1, i.e. excluding the untrained starting point.
     """
     timer = Timer()
     best = MetaTrainResult(best_val_acc=validate(), best_iteration=0)
@@ -248,5 +268,9 @@ def meta_train(
             if val > best.best_val_acc:
                 best.best_val_acc, best.best_iteration = val, it
                 best_state = copy.deepcopy(module.state_dict())
+            if val > best.best_trained_val_acc:
+                best.best_trained_val_acc, best.best_trained_iteration = val, it
+                if trained_state is not None:
+                    trained_state["state"] = copy.deepcopy(module.state_dict())
     best.train_seconds = timer.elapsed
     return best, best_state

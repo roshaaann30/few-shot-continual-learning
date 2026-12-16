@@ -37,7 +37,7 @@ def _cmd_data(args: argparse.Namespace) -> None:
 
 
 def _cmd_run(args: argparse.Namespace) -> None:
-    from fscl.config import ContinualConfig, FewShotConfig, SSLConfig, load_config
+    from fscl.config import ContinualConfig, FewShotConfig, SSLConfig, TuneConfig, load_config
 
     cfg = load_config(args.config)
     if isinstance(cfg, FewShotConfig):
@@ -52,6 +52,12 @@ def _cmd_run(args: argparse.Namespace) -> None:
         from fscl.experiments.ssl import run_ssl
 
         rec = run_ssl(cfg)
+    elif isinstance(cfg, TuneConfig):
+        from fscl.experiments.tune import run_tuning
+
+        summary = run_tuning(cfg)
+        print(json.dumps({"best": summary["best"], "tuning": cfg.name}, indent=2))
+        return
     print(json.dumps({"run_id": rec.run_id, "status": rec.status}, indent=2))
 
 

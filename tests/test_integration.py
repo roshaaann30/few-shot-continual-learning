@@ -64,7 +64,8 @@ def test_fewshot_runner_end_to_end(fake_mvtec: None, tmp_path: Path):
     assert set(agg["5w5s"]) == set(cfg.methods)
     for v in agg["5w5s"].values():
         assert 0.0 <= v["mean"] <= 1.0
-    assert (tmp_path / "artifacts" / "fewshot" / "protonet_meta_resnet18_random_s0.pt").exists()
+    ckpt = tmp_path / "artifacts" / "fewshot" / "it_fewshot" / "protonet_meta_resnet18_random_s0.pt"
+    assert ckpt.exists()
     assert load_records("fewshot")[0]["run_id"] == rec.run_id
 
 
@@ -156,3 +157,77 @@ def test_fewshot_runner_resumes_after_interruption(
     assert fs._partial_path(changed, "x", "resnet18_random", 0) != fs._partial_path(
         cfg, "x", "resnet18_random", 0
     )
+
+
+def test_fewshot_runner_with_augmentation_and_method_params(fake_mvtec: None, tmp_path: Path):
+    from fscl.experiments.fewshot import protonet_checkpoint, run_fewshot
+
+    cfg = FewShotConfig(
+        name="it_aug",
+        backbones=["resnet18_random"],
+        resolution=32,
+        device="cpu",
+        methods=["protonet_frozen", "linear_probe", "finetune", "protonet_meta"],
+        n_way=[5],
+        k_shot=[1],
+        n_query=3,
+        episodes=3,
+        seeds=[0],
+        settings=["5w1s"],
+        meta={"iterations": 4, "val_every": 2, "val_episodes": 10},
+        method_params={"finetune": {"steps": 2, "lr_top": 1e-4}, "protonet_meta": {"lr": 1e-3}},
+        augment={"policy": "basic", "views": 3},
+        save_trained_checkpoints=True,
+    )
+    rec = run_fewshot(cfg)
+    assert rec.status == "finished"
+    assert set(rec.metrics["resnet18_random"]) == {"5w1s"}
+    res = rec.details["per_seed"]["resnet18_random"]
+    assert res["params"]["finetune"]["steps"] == 2  # method_params override, no grid
+    assert "finetune" not in res["train"]["0"]
+    m = res["seeds"]["0"]["5w1s"]["finetune"]
+    assert 0.0 <= m["macro_f1"] <= 1.0 and m["ms_per_episode"] > 0
+    assert protonet_checkpoint("it_aug", "resnet18_random", 0, trained=True).exists()
+    view_caches = list((tmp_path / "data" / "cache").glob("views_*basic_v3_s0*.pt"))
+    assert len(view_caches) == 1
+
+
+def test_tuning_gives_every_method_the_same_budget_and_resumes(fake_mvtec: None):
+    from fscl.config import TuneConfig
+    from fscl.experiments.tune import run_tuning, trial_params, tuning_dir
+
+    cfg = TuneConfig(
+        name="it_tune",
+        backbone="resnet18_random",
+        resolution=32,
+        device="cpu",
+        methods=["linear_probe", "finetune", "anil"],
+        trials=3,
+        score_shots=[1],
+        score_episodes=10,
+        n_query=2,
+        meta={"iterations": 2, "val_every": 2, "val_episodes": 10},
+    )
+    # small iteration counts so the test is fast; the search space itself is not changed
+    small = {"steps": 2, "iterations": 2}
+    import fscl.experiments.tune as tune
+
+    orig = tune.trial_params
+    tune.trial_params = lambda c, m: [
+        {**p, **{k: v for k, v in small.items() if k in p}} for p in orig(c, m)
+    ]
+    try:
+        summary = run_tuning(cfg)
+        lines = (tuning_dir("it_tune") / "trials.jsonl").read_text().splitlines()
+        assert len(lines) == 9
+        assert summary["budget_trials_per_method"] == 3
+        assert set(summary["method_params"]) <= set(cfg.methods)
+        assert all(v is not None for v in summary["best"].values())
+        # resume: nothing re-runs
+        run_tuning(cfg)
+        assert len((tuning_dir("it_tune") / "trials.jsonl").read_text().splitlines()) == 9
+    finally:
+        tune.trial_params = orig
+    # trial 0 is the default; draws are deterministic
+    assert trial_params(cfg, "finetune") == trial_params(cfg, "finetune")
+    assert trial_params(cfg, "finetune")[0]["steps"] == 50
