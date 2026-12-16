@@ -84,5 +84,14 @@ Individual studies: `uv run fscl run configs/<name>.yaml` (see `configs/`). Smok
 
 * Verified on the machine above: data download, all experiments, tests, lint, type checks,
   Alembic upgrade/downgrade, API (in-process tests).
-* **Not executed** in this project: the Docker image and the GitHub Actions workflow (no Docker
-  daemon and no remote on the development machine). They are written to run, but have not been run.
+* **Docker, executed locally** (2026-12-16, Docker Engine 29.1.3 with buildx 0.30.1 in WSL2
+  Ubuntu 24.04 on the same machine): `docker build` of the multi-stage image (2.1 GB on disk,
+  477 MB compressed); the container starts as uid 10001, `/health` answers, the Docker
+  healthcheck reports `healthy`, committed run records are ingested, and
+  `scripts/smoke_predict.py` passes against it (prototype model built, 3/3 colour queries
+  correct, episodic prediction, 415 for a non-image, 404 for an unknown model). `docker compose`
+  with PostgreSQL 16 was also run: migrations reach revision 0002, a POST without the API key
+  gets 401, and a stored prototype model survives an API container restart.
+* **GitHub Actions:** the workflow (`.github/workflows/ci.yml`) has the same steps as the
+  local runs above, but a run on GitHub's runners is only claimed once one has happened; see
+  the CI badge/status in the README.

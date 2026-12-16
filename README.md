@@ -56,8 +56,8 @@ uv run fscl api                                # REST API on :8000 (docs at /doc
 ```
 
 Docker (API + PostgreSQL): `cp .env.example .env`, edit it, then `docker compose up`.
-The Docker image and the CI workflow are written but were **not executed** during
-development (no Docker daemon or remote repository available); see REPRODUCIBILITY.md §6.
+The image build, container start, health check and prediction smoke test were run locally
+(Docker 29.1.3 in WSL2); see docs/REPRODUCIBILITY.md §6 for what was and was not verified.
 
 ## Repository map
 
@@ -93,7 +93,6 @@ development (no Docker daemon or remote repository available); see REPRODUCIBILI
 
 ## Licences
 
-Code: declared MIT in `pyproject.toml`; add a `LICENSE` file naming the copyright holder
-before publishing. MVTec AD is CC BY-NC-SA 4.0 (non-commercial). NEU-CLS's licence is not
+Code: MIT ([LICENSE](LICENSE)). MVTec AD is CC BY-NC-SA 4.0 (non-commercial). NEU-CLS's licence is not
 stated by its distributor; treat it as research-only. Neither dataset is redistributed here;
 see docs/DATASETS.md.
