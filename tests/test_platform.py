@@ -318,6 +318,8 @@ def test_report_orders_mixed_and_within_product_settings():
 
     keys = ["wc4w5s", "10w1s", "5w10s", "wc4w1s", "5w1s"]
     assert sorted(keys, key=setting_order) == ["5w1s", "5w10s", "10w1s", "wc4w1s", "wc4w5s"]
+    mixed = ["neu_cls:5w5s", "5w5s", "neu_cls:5w1s"]
+    assert sorted(mixed, key=setting_order) == ["5w5s", "neu_cls:5w1s", "neu_cls:5w5s"]
     with pytest.raises(ValueError, match="unrecognised"):
         setting_order("5way")
 

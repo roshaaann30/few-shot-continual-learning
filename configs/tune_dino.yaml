@@ -1,0 +1,23 @@
+# Equal-budget random search for the DINO ViT-S/16 study (last transformer block tunable).
+# ResNet-18 hyper-parameters do not transfer to a transformer block, so DINO is tuned on its
+# own: 5 configurations per method (ResNet: 10; reduced to fit the compute budget, still
+# identical for every method), trial 0 = the same defaults as tune_main.
+# Output: results/tuning/tune_dino/{trials.jsonl,best.json} -> configs/fewshot_main10_dino.yaml
+kind: tune
+name: tune_dino
+dataset: mvtec_ad
+backbone: vits16_dino
+methods: [linear_probe, finetune, supervised_base, protonet_meta, maml, fomaml, anil]
+trials: 5
+seed: 100
+score_shots: [1, 5]
+score_way: 5
+score_episodes: 150
+n_query: 5
+meta:
+  val_every: 250
+  val_episodes: 100
+  train_shot: 5
+  train_query: 3
+  maml_inner_lr: 0.01
+  maml_inner_lr_top: 0.0005

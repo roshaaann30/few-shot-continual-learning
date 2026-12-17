@@ -513,6 +513,7 @@ def _run_backbone(
     record: RunRecord,
 ) -> dict[str, Any]:
     pools = make_pools(p, split, device, cfg.augment)
+    extra = _extra_banks(cfg, p, device)
     methods = [m for m in cfg.methods if p.bb.tunable or m not in TUNABLE_METHODS]
     out: dict[str, Any] = {"methods": methods, "seeds": {}, "train": {}}
     defaults = default_params(cfg.meta, cfg.finetune)
@@ -551,47 +552,84 @@ def _run_backbone(
         out["train"][str(seed)] = train_info
 
         seed_res: dict[str, Any] = {}
-        for key, n_way, k, grp in _settings(cfg, p):
-            try:
-                sampler = EpisodeSampler(
-                    pools.novel_y, n_way, k, cfg.n_query, seed=seed, groups=grp
-                )
-            except ValueError as exc:
-                log.warning("skip %s: %s", key, exc)
-                continue
-            episodes = [sampler.sample() for _ in range(cfg.episodes)]
-            seed_res[key] = {}
-            for name, f in fitted.items():
-                predict = f.make(pools.novel)
-                timer = Timer()
-                accs, f1s = [], []
-                for ep in episodes:
-                    with timer.measure():
-                        query_pred = predict(ep).cpu()
-                    accs.append(float((query_pred == ep.query_y).float().mean()))
-                    f1s.append(macro_f1(query_pred, ep.query_y, len(ep.classes)))
-                summ = episode_summary(accs)
-                seed_res[key][name] = {
-                    **summ.as_dict(),
-                    "macro_f1": float(np.mean(f1s)),
-                    "ms_per_episode": 1000 * timer.elapsed / len(episodes),
-                }
-                tracker.log_metrics({f"{p.bb.name}.{key}.{name}.acc": summ.mean}, step=seed)
-                log.info(
-                    "%s seed=%d %s %-16s acc=%.4f +- %.4f",
-                    p.bb.name,
-                    seed,
-                    key,
-                    name,
-                    summ.mean,
-                    summ.ci95,
-                )
+        targets = [("", pools.novel, pools.novel_y, _settings(cfg, p))]
+        for ds_name, (bank, labels) in extra.items():
+            plain = [s for s in _settings(cfg, p) if s[3] is None]
+            targets.append((f"{ds_name}:", bank, labels, plain))
+        for prefix, bank, labels, settings in targets:
+            _evaluate(cfg, p, fitted, bank, labels, settings, prefix, seed, seed_res, tracker)
         out["seeds"][str(seed)] = seed_res
         _save_partial(
             partial,
             {"train": train_info, "results": seed_res, "git_commit": record.git_commit},
         )
     return out
+
+
+def _extra_banks(
+    cfg: FewShotConfig, p: Prepared, device: torch.device
+) -> dict[str, tuple[FeatureBank, np.ndarray]]:
+    """Cross-domain evaluation pools: every image of each ``extra_novel`` dataset."""
+    out = {}
+    for ds_name in cfg.extra_novel:
+        q = prepare(ds_name, p.bb.name, cfg.resolution, device)
+        all_idx = np.arange(len(q.labels))
+        views = prepare_views(q, cfg.augment, device)
+        out[ds_name] = (FeatureBank.from_views(views, all_idx, device), q.labels)
+    return out
+
+
+def _evaluate(
+    cfg: FewShotConfig,
+    p: Prepared,
+    fitted: dict[str, Fitted],
+    bank: FeatureBank,
+    labels: np.ndarray,
+    settings: list[tuple[str, int, int, Any]],
+    prefix: str,
+    seed: int,
+    seed_res: dict[str, Any],
+    tracker: Tracker,
+) -> None:
+    """Evaluate every fitted method on the same episodes of each setting of one pool."""
+    n_classes = len(np.unique(labels))
+    for base_key, n_way, k, grp in settings:
+        key = prefix + base_key
+        if n_way > n_classes:
+            log.warning("skip %s: %d-way needs more than %d classes", key, n_way, n_classes)
+            continue
+        try:
+            sampler = EpisodeSampler(labels, n_way, k, cfg.n_query, seed=seed, groups=grp)
+        except ValueError as exc:
+            log.warning("skip %s: %s", key, exc)
+            continue
+        episodes = [sampler.sample() for _ in range(cfg.episodes)]
+        seed_res[key] = {}
+        for name, f in fitted.items():
+            predict = f.make(bank)
+            timer = Timer()
+            accs, f1s = [], []
+            for ep in episodes:
+                with timer.measure():
+                    query_pred = predict(ep).cpu()
+                accs.append(float((query_pred == ep.query_y).float().mean()))
+                f1s.append(macro_f1(query_pred, ep.query_y, len(ep.classes)))
+            summ = episode_summary(accs)
+            seed_res[key][name] = {
+                **summ.as_dict(),
+                "macro_f1": float(np.mean(f1s)),
+                "ms_per_episode": 1000 * timer.elapsed / len(episodes),
+            }
+            tracker.log_metrics({f"{p.bb.name}.{key}.{name}.acc": summ.mean}, step=seed)
+            log.info(
+                "%s seed=%d %s %-16s acc=%.4f +- %.4f",
+                p.bb.name,
+                seed,
+                key,
+                name,
+                summ.mean,
+                summ.ci95,
+            )
 
 
 def protonet_checkpoint(cfg_name: str, backbone: str, seed: int, trained: bool = False) -> Path:

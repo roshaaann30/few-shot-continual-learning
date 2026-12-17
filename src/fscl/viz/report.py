@@ -79,12 +79,13 @@ def _save(fig: Any, out: Path, name: str) -> Path:
 
 
 # ---------------------------------------------------------------------- few-shot
-def setting_order(key: str) -> tuple[int, int, int]:
-    """Sort key for setting names: mixed ``{N}w{K}s`` before within-product ``wc{N}w{K}s``."""
-    m = re.fullmatch(r"(wc)?(\d+)w(\d+)s", key)
+def setting_order(key: str) -> tuple[str, int, int, int]:
+    """Sort key for setting names: mixed ``{N}w{K}s`` before within-product ``wc{N}w{K}s``;
+    cross-domain settings (``<dataset>:{N}w{K}s``) after all in-domain ones."""
+    m = re.fullmatch(r"(?:([a-z_]+):)?(wc)?(\d+)w(\d+)s", key)
     if m is None:
         raise ValueError(f"unrecognised setting {key!r}")
-    return (1 if m.group(1) else 0, int(m.group(2)), int(m.group(3)))
+    return (m.group(1) or "", 1 if m.group(2) else 0, int(m.group(3)), int(m.group(4)))
 
 
 def fewshot_shots_figure(

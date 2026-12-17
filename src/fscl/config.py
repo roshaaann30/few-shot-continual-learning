@@ -115,6 +115,11 @@ class FewShotConfig(_Strict):
     augment: AugmentConfig = AugmentConfig()
     # Restrict the evaluated settings (keys like "5w1s", "wc4w5s"); None = all combinations.
     settings: list[str] | None = None
+    # Cross-domain evaluation: datasets whose classes are *all* novel. Methods are trained and
+    # selected on MVTec base/val exactly as before; the same fitted predictors are then also
+    # evaluated on episodes of these datasets (keys "<dataset>:{N}w{K}s", N-way capped by the
+    # dataset's class count, no within-product settings).
+    extra_novel: list[str] = []
     # Also save, per seed, the best ProtoNet checkpoint *after* training (iteration >= 1).
     save_trained_checkpoints: bool = False
     device: str = "auto"

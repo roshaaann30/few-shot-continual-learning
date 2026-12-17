@@ -4,8 +4,10 @@ Compute budget (4 GB VRAM) drives one design decision used throughout the projec
 ResNet-18 the trunk (stem..layer3) is always frozen and its output ``[256, 14, 14]`` is
 cached once per image; only ``layer4`` (8.4M of 11.2M parameters) is ever updated by
 fine-tuning, meta-learning or continual learning. This makes hundreds of episodes and
-continual runs feasible while still adapting the representation. ViT backbones are used
-as frozen feature extractors only.
+continual runs feasible while still adapting the representation. ViT-S/16 backbones are
+split the same way: patch embedding and blocks 1-11 form the frozen trunk (output
+``[197, 384]`` tokens, cached), the last block + final norm + class-token pooling is the
+tunable top, so fine-tuning and meta-learning run on DINO and DeiT too.
 
 Backbone ids
 ------------
@@ -24,7 +26,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import torch
 from torch import nn
@@ -89,13 +91,57 @@ class _ResNetTop(nn.Module):
 
 
 class _ViTTrunk(nn.Module):
+    """Patch embedding + all transformer blocks but the last; output ``[B, tokens, d]``."""
+
     def __init__(self, vit: nn.Module) -> None:
         super().__init__()
         self.norm = Normalize()
-        self.vit = vit
+        self.vit = vit  # its ``blocks`` already exclude the last one (see split_vit)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.vit(self.norm(x)))
+        v: Any = self.vit  # timm VisionTransformer (untyped attributes)
+        x = v.patch_embed(self.norm(x))
+        x = v._pos_embed(x)
+        x = v.patch_drop(x)
+        x = v.norm_pre(x)
+        return cast(torch.Tensor, v.blocks(x))
+
+
+class _ViTTop(nn.Module):
+    """Last transformer block + final norm + the model's own pooling (class token for
+    DeiT/DINO): ``top(trunk(x))`` equals the unsplit model's pre-logits embedding."""
+
+    def __init__(self, block: nn.Module, norm: nn.Module, fc_norm: nn.Module, vit: Any) -> None:
+        super().__init__()
+        self.block, self.norm, self.fc_norm = block, norm, fc_norm
+        self.global_pool = str(vit.global_pool)
+        self.num_prefix_tokens = int(vit.num_prefix_tokens)
+        self.include_prefix = bool(getattr(vit, "pool_include_prefix", False))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        from timm.models.vision_transformer import global_pool_nlc
+
+        x = self.norm(self.block(x))
+        x = global_pool_nlc(
+            x,
+            pool_type=self.global_pool,
+            num_prefix_tokens=self.num_prefix_tokens,
+            reduce_include_prefix=self.include_prefix,
+        )
+        return cast(torch.Tensor, self.fc_norm(x))
+
+
+def split_vit(name: str, vit: Any) -> SplitBackbone:
+    """Split a timm ViT before its last block: frozen cached trunk, tunable last block."""
+    if getattr(vit, "attn_pool", None) is not None:
+        raise ValueError("attention-pooled ViTs are not supported")
+    blocks = list(cast(nn.Sequential, vit.blocks))
+    top = _ViTTop(blocks[-1], cast(nn.Module, vit.norm), cast(nn.Module, vit.fc_norm), vit)
+    vit.blocks = nn.Sequential(*blocks[:-1])
+    vit.norm = nn.Identity()
+    vit.fc_norm = nn.Identity()
+    vit.head = nn.Identity()
+    return SplitBackbone(name, _ViTTrunk(vit), top, int(vit.embed_dim), True)
 
 
 RANDOM_INIT_SEED = 0  # weights of ``resnet18_random``
@@ -142,7 +188,7 @@ def build_backbone(name: str) -> SplitBackbone:
             DINO_VITS16_URL, map_location="cpu", weights_only=True
         )
         vit.load_state_dict(state, strict=True)
-    return SplitBackbone(name, _ViTTrunk(vit), nn.Identity(), 384, False)
+    return split_vit(name, vit)
 
 
 @torch.no_grad()

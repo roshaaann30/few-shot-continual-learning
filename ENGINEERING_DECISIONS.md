@@ -198,3 +198,20 @@ is failed as `worker lost` by any worker or by the API at startup; queued jobs a
 running jobs survive API restarts. `FSCL_EMBEDDED_WORKER=1` runs a worker thread inside the
 API for single-machine development. Migration 0003 adds `worker_id` and `heartbeat_at`.
 Limitation: a job interrupted by a worker crash is failed, not retried automatically.
+
+## D26. ViT-S/16 is split like ResNet-18: the last transformer block is tunable
+ViTs were frozen end to end, so fine-tuning and the meta-learners could only be compared on
+ResNet-18, while DINO had the best frozen features in the study. `split_vit` caches patch
+embedding + blocks 1-11 (`[197, 384]` tokens, fp16) and makes block 12 + the final norm +
+the model's own pooling the tunable top (1.78M parameters). `top(trunk(x))` equals the
+unsplit model's embedding exactly (difference 0.0 for the DINO and DeiT weights; tested
+without downloads on random weights). DINO is tuned separately (`tune_dino`, 5 trials per
+method instead of ResNet's 10, to fit the compute budget; equal across methods).
+
+## D27. Cross-domain few-shot evaluation on NEU-CLS
+NEU-CLS has 6 classes, too few to split into base/validation/novel for meta-training. It is
+used as a pure *novel* domain instead: methods are trained and selected on MVTec base and
+validation categories exactly as in the main study, and the same fitted predictors are then
+also evaluated on episodes over all 6 NEU steel-defect classes (`extra_novel`, keys
+`neu_cls:{N}w{K}s`). N-way is capped by the class count (10-way is skipped, not faked).
+This tests whether the MVTec conclusions transfer to an unseen domain without retraining.

@@ -231,3 +231,35 @@ def test_tuning_gives_every_method_the_same_budget_and_resumes(fake_mvtec: None)
     # trial 0 is the default; draws are deterministic
     assert trial_params(cfg, "finetune") == trial_params(cfg, "finetune")
     assert trial_params(cfg, "finetune")[0]["steps"] == 50
+
+
+def test_cross_domain_evaluation_reuses_the_fitted_models(fake_mvtec: None, tmp_path: Path):
+    """extra_novel: trained on MVTec base, also evaluated on every class of another dataset."""
+    from fscl.experiments.fewshot import run_fewshot
+
+    write_image_tree(
+        tmp_path / "data" / "raw" / "neu_cls" / "images",
+        {c: 10 for c in ("crazing", "inclusion", "patches", "pitted", "rolled", "scratches")},
+        size=32,
+        grouped=False,
+    )
+    cfg = FewShotConfig(
+        name="it_xdomain",
+        backbones=["resnet18_random"],
+        resolution=32,
+        device="cpu",
+        methods=["protonet_frozen", "protonet_meta"],
+        n_way=[5, 10],
+        k_shot=[1],
+        n_query=3,
+        episodes=3,
+        seeds=[0],
+        meta={"iterations": 2, "val_every": 2, "val_episodes": 10},
+        extra_novel=["neu_cls"],
+    )
+    rec = run_fewshot(cfg)
+    res = rec.details["per_seed"]["resnet18_random"]["seeds"]["0"]
+    assert "neu_cls:5w1s" in res and set(res["neu_cls:5w1s"]) == set(cfg.methods)
+    assert "neu_cls:10w1s" not in res  # NEU has 6 classes: 10-way is skipped, not faked
+    assert "5w1s" in res and "10w1s" in res  # in-domain results are unchanged
+    assert "neu_cls:5w1s" in rec.metrics["resnet18_random"]
