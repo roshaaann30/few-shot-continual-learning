@@ -92,6 +92,12 @@ Individual studies: `uv run fscl run configs/<name>.yaml` (see `configs/`). Smok
   correct, episodic prediction, 415 for a non-image, 404 for an unknown model). `docker compose`
   with PostgreSQL 16 was also run: migrations reach revision 0002, a POST without the API key
   gets 401, and a stored prototype model survives an API container restart.
-* **GitHub Actions:** the workflow (`.github/workflows/ci.yml`) has the same steps as the
-  local runs above, but a run on GitHub's runners is only claimed once one has happened; see
-  the CI badge/status in the README.
+* **GitHub Actions, executed:** the first run on GitHub's runners (run 50020527983,
+  2026-12-17, commit d4d5e66) passed both jobs. `lint-type-test` (3 min 35 s): lockfile check,
+  ruff, format, mypy, unit / API / integration tests on CPU with JUnit reports, 89 % line
+  coverage, Alembic upgrade-downgrade-upgrade, and `pip-audit` ("No known vulnerabilities
+  found"). `docker` (3 min 24 s): image build with the GitHub Actions layer cache, container
+  start as a non-root user, `/health`, `/predict/info`, `scripts/smoke_predict.py`, and the
+  Docker healthcheck reaching `healthy`. Later runs: see the badge in the README.
+* **Not covered by CI:** GPU code paths and anything needing the real datasets (tests marked
+  `gpu`/`data`), and the experiments themselves, which run locally (section 5).

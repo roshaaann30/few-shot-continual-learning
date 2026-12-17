@@ -1,5 +1,7 @@
 # Few-Shot & Continual Learning for Industrial Defects
 
+[![ci](https://github.com/roshaaann30/few-shot-continual-learning/actions/workflows/ci.yml/badge.svg)](https://github.com/roshaaann30/few-shot-continual-learning/actions/workflows/ci.yml)
+
 **Question.** Can a system learn new kinds of industrial defect from a handful of labelled
 images, and keep recognising the defects it learned before?
 
