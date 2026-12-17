@@ -35,10 +35,11 @@ configured (401 otherwise; compared in constant time). The schema is managed wit
 * **One job at a time.** A second `POST /experiments` while one is queued or running returns 409,
   protecting the single GPU. The database enforces this (a unique `jobs.active` slot), so it
   holds even when requests arrive simultaneously.
-* **Restart recovery.** Jobs run inside the API process, so a restart ends them. On startup the
-  API marks any job still `queued`/`running` as `failed` with
-  `error: "interrupted: server restarted"`; resubmit it if needed. This assumes a single
-  API process.
+* **Jobs run in a worker, not in the API.** The API only queues; `fscl worker` (the `worker`
+  service in Docker Compose) claims jobs atomically, runs them and refreshes a heartbeat every
+  15 s. A running job whose heartbeat is older than 120 s is failed as `worker lost`; queued
+  and healthy running jobs survive API restarts. Without a worker, jobs stay `queued`. For a
+  single-machine setup, `FSCL_EMBEDDED_WORKER=1` runs a worker thread inside the API.
 * Secrets come from the environment (`.env` for Docker Compose, git-ignored).
 
 ## Endpoints
@@ -50,7 +51,7 @@ configured (401 otherwise; compared in constant time). The schema is managed wit
 | POST 🔒 | `/datasets/{name}/register` | validate a registry dataset on disk and record it | 404 unknown name, 409 invalid data |
 | GET | `/experiments/configs` | available config names | |
 | POST 🔒 | `/experiments` `{"config": "continual_smoke"}` | queue a background run → `202 {job_id}` | 404, 409 busy, 422 bad name/config |
-| GET | `/jobs/{job_id}` | job status (`queued`/`running`/`finished`/`failed`), run id, error | 404 |
+| GET | `/jobs/{job_id}` | job status (`queued`/`running`/`finished`/`failed`), run id, error, worker id, last heartbeat | 404 |
 | GET | `/runs?kind=&limit=` | runs, newest first (`limit` 1–500) | |
 | GET | `/runs/{run_id}` | run metadata, config, environment, git commit | 404 |
 | GET | `/runs/{run_id}/metrics?method=` | flat metric rows (setting, method, key, value, CI) | 404 |

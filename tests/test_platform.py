@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -200,21 +199,20 @@ def test_api_key_enforced_when_configured(client: TestClient, monkeypatch: pytes
 
 
 def test_job_lifecycle_reports_failure(client: TestClient):
-    """A launched job whose dataset is missing must end as 'failed' with the error."""
-    import time
+    """The API only queues; a worker runs the job, which fails (dataset missing) with the error."""
+    from fscl.worker import run_once
 
     r = client.post("/experiments", json={"config": "tiny_continual"})
     assert r.status_code == 202
     job_id = r.json()["job_id"]
-    deadline = time.monotonic() + 120  # generous: the job thread imports torch, slow under load
-    while time.monotonic() < deadline:
-        status = client.get(f"/jobs/{job_id}").json()
-        if status["status"] in ("finished", "failed"):
-            break
-        time.sleep(0.1)
+    assert client.get(f"/jobs/{job_id}").json()["status"] == "queued"  # nothing runs it yet
+    assert run_once("test-worker") == job_id
+    status = client.get(f"/jobs/{job_id}").json()
     assert status["status"] == "failed"
     assert "not found" in status["error"]
-    assert json.dumps(status)
+    assert status["worker_id"] == "test-worker" and status["heartbeat_at"]
+    assert run_once("test-worker") is None  # queue empty
+    assert client.post("/experiments", json={"config": "tiny_continual"}).status_code == 202
 
 
 def test_second_experiment_rejected_while_one_is_active(client: TestClient):
@@ -229,62 +227,75 @@ def test_second_experiment_rejected_while_one_is_active(client: TestClient):
     assert "queued or running" in r.json()["detail"]
 
 
-def _hold_jobs(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Replace the job body with one that stays active until released (no GPU work)."""
-    import threading
+def test_api_restart_keeps_queued_jobs_and_reaps_lost_workers(client: TestClient):
+    """Restarting the API must not kill work; a worker that stopped beating is detected."""
+    from datetime import UTC, datetime, timedelta
 
-    import fscl.api.app as api
-
-    release = threading.Event()
-    monkeypatch.setattr(api, "_run_job", lambda job_id, path: release.wait(30))
-    return release
-
-
-def test_restart_fails_interrupted_jobs_and_unblocks_submissions(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-):
-    """Regression: a crash mid-job used to leave it 'running' and block the API forever."""
     from fscl.api.app import create_app
     from fscl.db.models import JobRow
     from fscl.db.session import session_scope
 
+    now = datetime.now(UTC)
     with session_scope() as db:
-        db.add(JobRow(config_name="tiny_continual", status="running", active=1))
-        db.add(JobRow(config_name="tiny_continual", status="queued", active=None))
-    assert client.post("/experiments", json={"config": "tiny_continual"}).status_code == 409
-
-    restarted = TestClient(create_app())  # a new server process starting up
-    for job_id in (1, 2):
-        job = restarted.get(f"/jobs/{job_id}").json()
-        assert job["status"] == "failed"
-        assert job["error"] == "interrupted: server restarted"
-    release = _hold_jobs(monkeypatch)
-    try:
-        assert restarted.post("/experiments", json={"config": "tiny_continual"}).status_code == 202
-    finally:
-        release.set()
+        db.add(JobRow(config_name="lost", status="running", heartbeat_at=now - timedelta(hours=1)))
+        db.add(JobRow(config_name="alive", status="running", heartbeat_at=now))
+        db.add(JobRow(config_name="tiny_continual", status="queued", active=1))
+    restarted = TestClient(create_app())  # a new API process starting up
+    jobs = {j: restarted.get(f"/jobs/{j}").json() for j in (1, 2, 3)}
+    assert jobs[1]["status"] == "failed" and jobs[1]["error"].startswith("worker lost")
+    assert jobs[2]["status"] == "running"  # healthy heartbeat: untouched
+    assert jobs[3]["status"] == "queued"  # queued work survives the restart
+    assert restarted.post("/experiments", json={"config": "tiny_continual"}).status_code == 409
 
 
-def test_concurrent_submissions_admit_exactly_one(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-):
+def test_concurrent_submissions_admit_exactly_one(client: TestClient):
     """Regression: simultaneous POSTs all passed the 'nothing active' check and all ran."""
     from concurrent.futures import ThreadPoolExecutor
 
-    release = _hold_jobs(monkeypatch)
-    try:
-        with ThreadPoolExecutor(10) as pool:
-            codes = list(
-                pool.map(
-                    lambda _: (
-                        client.post("/experiments", json={"config": "tiny_continual"}).status_code
-                    ),
-                    range(10),
-                )
+    with ThreadPoolExecutor(10) as pool:
+        codes = list(
+            pool.map(
+                lambda _: client.post("/experiments", json={"config": "tiny_continual"}),
+                range(10),
             )
-        assert sorted(codes) == [202] + [409] * 9
-    finally:
-        release.set()
+        )
+    assert sorted(r.status_code for r in codes) == [202] + [409] * 9
+
+
+def test_two_workers_never_claim_the_same_job(client: TestClient):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fscl.worker import claim_next
+
+    job_id = client.post("/experiments", json={"config": "tiny_continual"}).json()["job_id"]
+    with ThreadPoolExecutor(8) as pool:
+        claims = list(pool.map(lambda i: claim_next(f"w{i}"), range(8)))
+    won = [c for c in claims if c is not None]
+    assert won == [(job_id, "tiny_continual")]
+
+
+def test_worker_heartbeats_while_running(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    import time
+
+    import fscl.worker as worker
+    from fscl.db.models import JobRow
+    from fscl.db.session import session_scope
+
+    monkeypatch.setenv("FSCL_WORKER_HEARTBEAT", "0.05")
+    beats: list[Any] = []
+
+    def slow_job(path: Path) -> Any:
+        for _ in range(6):
+            time.sleep(0.1)
+            with session_scope() as db:
+                beats.append(db.get(JobRow, job_id).heartbeat_at)  # type: ignore[union-attr]
+        raise RuntimeError("done sleeping")
+
+    monkeypatch.setattr(worker, "run_config", slow_job)
+    job_id = client.post("/experiments", json={"config": "tiny_continual"}).json()["job_id"]
+    assert worker.run_once("hb") == job_id
+    assert len(set(beats)) >= 3, "heartbeat must advance while the job runs"
+    assert client.get(f"/jobs/{job_id}").json()["error"] == "RuntimeError('done sleeping')"
 
 
 def test_database_rejects_a_second_active_job(client: TestClient):

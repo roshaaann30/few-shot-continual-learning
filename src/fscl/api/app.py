@@ -8,7 +8,8 @@ Security model
 * Mutating and compute-bearing endpoints (every POST) require ``X-API-Key`` when
   ``FSCL_API_KEY`` is set; the key is compared in constant time.
 * Uploads are size-limited and decoded only after format and integrity checks.
-* At most one experiment job runs at a time (GPU is a single shared resource).
+* At most one experiment job is queued or running at a time (the GPU is a single shared
+  resource). The API only queues jobs; ``fscl worker`` runs them (``fscl.worker``).
 """
 
 from __future__ import annotations
@@ -17,8 +18,6 @@ import hmac
 import logging
 import os
 import re
-import threading
-from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -30,17 +29,12 @@ from sqlalchemy.orm import Session
 from fscl import __version__
 from fscl.data.registry import REGISTRY, DatasetError, load_dataset
 from fscl.db.models import DatasetRow, JobRow, MetricRow, ModelVersionRow, RunRow, StageRow
-from fscl.db.session import ingest_record, init_db, session_scope
-from fscl.tracking import record_as_json
+from fscl.db.session import init_db, session_scope
 from fscl.utils import artifacts_dir
+from fscl.worker import configs_dir, reap_stale_jobs, start_embedded_worker
 
 log = logging.getLogger(__name__)
 CONFIG_NAME = re.compile(r"^[a-z0-9_]{1,64}$")
-_job_lock = threading.Lock()
-
-
-def configs_dir() -> Path:
-    return Path(os.environ.get("FSCL_CONFIGS_DIR", "configs"))
 
 
 def get_session() -> Any:
@@ -68,55 +62,12 @@ class ModelRequest(BaseModel):
     description: str = Field("", max_length=512)
 
 
-def _run_job(job_id: int, config_path: Path) -> None:
-    from fscl.config import ContinualConfig, FewShotConfig, load_config
-
-    with _job_lock:
-        with session_scope() as s:
-            job = s.get(JobRow, job_id)
-            assert job is not None
-            job.status = "running"
-        try:
-            cfg = load_config(config_path)
-            if isinstance(cfg, FewShotConfig):
-                from fscl.experiments.fewshot import run_fewshot as runner
-            elif isinstance(cfg, ContinualConfig):
-                from fscl.experiments.continual import run_continual as runner  # type: ignore[assignment]
-            else:
-                from fscl.experiments.ssl import run_ssl as runner  # type: ignore[assignment]
-            rec = runner(cfg)  # type: ignore[arg-type]
-            with session_scope() as s:
-                ingest_record(s, record_as_json(rec))
-                job = s.get(JobRow, job_id)
-                assert job is not None
-                job.status, job.run_id, job.active = "finished", rec.run_id, None
-        except Exception as exc:  # report every failure through the job record
-            log.exception("job %s failed", job_id)
-            with session_scope() as s:
-                job = s.get(JobRow, job_id)
-                assert job is not None
-                job.status, job.error, job.active = "failed", repr(exc)[:2000], None
-
-
-def recover_interrupted_jobs() -> int:
-    """Fail jobs left queued/running by a previous server process; return how many.
-
-    Jobs run in threads of the API process, so none can survive a restart. Without this,
-    a crash mid-job would leave an active job behind and the API would refuse every new
-    experiment. Assumes one API process; a separate worker with heartbeats is the
-    multi-process design (EVALUATION.md, Fix 3).
-    """
-    with session_scope() as s:
-        stale = s.scalars(select(JobRow).where(JobRow.status.in_(["queued", "running"]))).all()
-        for job in stale:
-            job.status, job.error, job.active = "failed", "interrupted: server restarted", None
-        return len(stale)
-
-
 def create_app() -> FastAPI:
     init_db()
-    if n := recover_interrupted_jobs():
-        log.warning("marked %d interrupted job(s) as failed", n)
+    if n := reap_stale_jobs():
+        log.warning("marked %d job(s) of lost workers as failed", n)
+    if os.environ.get("FSCL_EMBEDDED_WORKER") == "1":
+        start_embedded_worker()
     app = FastAPI(title="FSCL — Few-Shot & Continual Learning API", version=__version__)
 
     @app.get("/health")
@@ -198,7 +149,6 @@ def create_app() -> FastAPI:
             raise HTTPException(409, "another experiment is queued or running") from exc
         job_id = job.id
         db.commit()
-        threading.Thread(target=_run_job, args=(job_id, path), daemon=True).start()
         return {"job_id": job_id, "status": "queued"}
 
     @app.get("/jobs/{job_id}")
@@ -212,6 +162,8 @@ def create_app() -> FastAPI:
             "status": job.status,
             "run_id": job.run_id,
             "error": job.error,
+            "worker_id": job.worker_id,
+            "heartbeat_at": job.heartbeat_at.isoformat() if job.heartbeat_at else None,
         }
 
     # ------------------------------------------------------------------ runs & metrics

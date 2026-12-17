@@ -151,6 +151,15 @@ def _cmd_predict(args: argparse.Namespace) -> None:
     print(json.dumps(out, indent=2))
 
 
+def _cmd_worker(args: argparse.Namespace) -> None:
+    from fscl.worker import run_forever, run_once
+
+    if args.once:
+        print(json.dumps({"job_id": run_once()}))
+    else:
+        run_forever(args.poll)
+
+
 def _cmd_db(args: argparse.Namespace) -> None:
     from fscl.db.session import ingest_results, init_db
 
@@ -202,6 +211,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--backbone", default="resnet18_imagenet")
     p.add_argument("--device", default="auto")
     p.set_defaults(func=_cmd_predict)
+
+    p = sub.add_parser("worker", help="run experiment jobs queued through the API")
+    p.add_argument("--poll", type=float, default=2.0, help="seconds between queue polls")
+    p.add_argument("--once", action="store_true", help="run at most one job, then exit")
+    p.set_defaults(func=_cmd_worker)
 
     p = sub.add_parser("db", help="initialise database / ingest JSON run records")
     p.add_argument("action", choices=["init", "ingest"])

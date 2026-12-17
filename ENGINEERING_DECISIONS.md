@@ -185,3 +185,16 @@ to `artifacts/prototype_models/<sha256[:16]>.pt` and cached in memory. Ids are v
 16 hex characters before any filesystem access, so a request can never name a path. A
 model built with a different backbone than the server runs is refused (409) rather than
 silently compared in the wrong embedding space.
+
+## D25. Jobs run in a separate worker process with heartbeats (supersedes D20's recovery)
+D20 ran jobs as threads of the API and failed every queued/running job on API startup, so
+restarting the API killed work and one process did both serving and GPU training. Now the
+API only queues (`POST /experiments` still takes the unique active slot, so at most one job
+is queued or running). `fscl worker` (a separate process, or the `worker` service in Docker
+Compose) claims the oldest queued job with a conditional `UPDATE ... WHERE status='queued'`,
+so two workers can never run the same job, and refreshes `jobs.heartbeat_at` every 15 s
+while it runs. A running job with a heartbeat older than 120 s belongs to a dead worker and
+is failed as `worker lost` by any worker or by the API at startup; queued jobs and healthy
+running jobs survive API restarts. `FSCL_EMBEDDED_WORKER=1` runs a worker thread inside the
+API for single-machine development. Migration 0003 adds `worker_id` and `heartbeat_at`.
+Limitation: a job interrupted by a worker crash is failed, not retried automatically.
