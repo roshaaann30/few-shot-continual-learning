@@ -233,9 +233,15 @@ def test_tuning_gives_every_method_the_same_budget_and_resumes(fake_mvtec: None)
     assert trial_params(cfg, "finetune")[0]["steps"] == 50
 
 
-def test_cross_domain_evaluation_reuses_the_fitted_models(fake_mvtec: None, tmp_path: Path):
-    """extra_novel: trained on MVTec base, also evaluated on every class of another dataset."""
+def test_cross_domain_evaluation_reuses_the_fitted_models(
+    fake_mvtec: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """extra_novel: trained on MVTec base, also evaluated on every class of another dataset.
+    MLflow is switched on here: the ``neu_cls:`` keys must be valid MLflow metric names."""
     from fscl.experiments.fewshot import run_fewshot
+
+    monkeypatch.setenv("FSCL_DISABLE_MLFLOW", "0")
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", (tmp_path / "mlruns").resolve().as_uri())
 
     write_image_tree(
         tmp_path / "data" / "raw" / "neu_cls" / "images",
@@ -263,3 +269,10 @@ def test_cross_domain_evaluation_reuses_the_fitted_models(fake_mvtec: None, tmp_
     assert "neu_cls:10w1s" not in res  # NEU has 6 classes: 10-way is skipped, not faked
     assert "5w1s" in res and "10w1s" in res  # in-domain results are unchanged
     assert "neu_cls:5w1s" in rec.metrics["resnet18_random"]
+    assert rec.status == "finished"
+    logged = [
+        f
+        for f in (tmp_path / "mlruns").rglob("5w1s.protonet_meta.acc")
+        if f.parent.name == "resnet18_random.neu_cls"  # "/" in a metric name = a folder
+    ]
+    assert logged, "cross-domain metric missing from MLflow"

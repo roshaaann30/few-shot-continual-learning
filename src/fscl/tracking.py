@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import subprocess
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -115,9 +116,14 @@ class Tracker:
     def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None:
         if self._mlflow is not None:
             clean = {
-                k: float(v) for k, v in metrics.items() if isinstance(v, int | float) and v == v
+                mlflow_metric_name(k): float(v)
+                for k, v in metrics.items()
+                if isinstance(v, int | float) and v == v
             }
-            self._mlflow.log_metrics(clean, step=step)
+            try:
+                self._mlflow.log_metrics(clean, step=step)
+            except Exception as exc:  # tracking must never break an experiment
+                log.warning("MLflow metric logging failed (%s); results are unaffected", exc)
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         rec = self.record
@@ -134,6 +140,15 @@ class Tracker:
                 log.warning("MLflow mirror of %s failed: %r", rec.run_id, err)
             self._mlflow.end_run(status="FAILED" if exc_type else "FINISHED")
         log.info("run %s %s -> %s", rec.run_id, rec.status, path)
+
+
+_METRIC_NAME_OK = re.compile(r"[^A-Za-z0-9_\-. /]")
+
+
+def mlflow_metric_name(name: str) -> str:
+    """MLflow accepts only alphanumerics, ``_ - . /`` and spaces in metric names; the
+    cross-domain setting keys (``neu_cls:5w1s``) contain ``:``, which becomes ``/``."""
+    return _METRIC_NAME_OK.sub("_", name.replace(":", "/"))
 
 
 def _flatten(d: dict[str, Any], prefix: str = "") -> dict[str, Any]:

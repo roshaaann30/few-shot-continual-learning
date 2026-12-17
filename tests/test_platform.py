@@ -335,3 +335,14 @@ def test_long_path_allows_writes_beyond_max_path(tmp_path: Path) -> None:
     assert long_path(deep).read_text(encoding="utf-8") == "ok"
     short = tmp_path / "a.json"
     assert long_path(short) == short  # short paths are untouched
+
+
+def test_metric_names_are_valid_for_mlflow():
+    from mlflow.utils.validation import _validate_metric_name
+
+    from fscl.tracking import mlflow_metric_name
+
+    for raw in ("resnet18_imagenet.neu_cls:5w1s.protonet_frozen.acc", "a b?c*d", "5w1s.maml.acc"):
+        _validate_metric_name(mlflow_metric_name(raw))  # raises on an invalid name
+    assert mlflow_metric_name("bb.neu_cls:5w1s.m.acc") == "bb.neu_cls/5w1s.m.acc"
+    assert mlflow_metric_name("bb.5w1s.m.acc") == "bb.5w1s.m.acc"  # existing names unchanged
