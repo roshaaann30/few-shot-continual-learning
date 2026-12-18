@@ -1,7 +1,7 @@
 # Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph inputs[Inputs]
         CFG["configs/*.yaml<br/>(strict pydantic)"]
         RAW["MVTec AD, NEU-CLS<br/>pinned downloads"]
