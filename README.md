@@ -38,6 +38,26 @@ Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)*
   lowered final accuracy by 2–6 points for most strategies (one checkpoint tested; see
   EXPERIMENTS.md §5 for why only one).
 
+## How it works
+
+```mermaid
+flowchart LR
+    D["MVTec AD / NEU-CLS<br/>pinned, fingerprinted"] --> T["frozen trunk<br/>features cached once"]
+    T --> V["augmented views<br/>optional"]
+    T & V --> L["learners<br/>few-shot + continual"]
+    C["configs + tuned<br/>hyper-parameters"] --> L
+    L --> R[("run records<br/>JSON + MLflow")]
+    R --> S["statistics<br/>Wilcoxon + Holm"]
+    R --> DB[("database")] --> A["FastAPI<br/>runs, jobs, /predict"]
+    A -- "queue" --> W["worker process"] --> L
+```
+
+Each backbone is split into a frozen trunk, whose features are computed once and cached,
+and a small tunable top (ResNet-18 `layer4`, or the last ViT block). Every method adapts
+only the top and a head, on the same seeded episodes, with hyper-parameters chosen by an
+equal-budget search on validation categories that are never used for testing. Component
+details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Quick start
 
 ```bash
@@ -55,9 +75,10 @@ uv run fscl report --out docs/figures          # figures + docs/figures/RESULTS.
 
 uv run fscl db init && uv run fscl db ingest   # load results into SQLite/PostgreSQL
 uv run fscl api                                # REST API on :8000 (docs at /docs)
+uv run fscl worker                             # runs queued experiment jobs
 ```
 
-Docker (API + PostgreSQL): `cp .env.example .env`, edit it, then `docker compose up`.
+Docker (API + worker + PostgreSQL): `cp .env.example .env`, edit it, then `docker compose up`.
 The image build, container start, health check and prediction smoke test were run locally
 (Docker 29.1.3 in WSL2); see docs/REPRODUCIBILITY.md §6 for what was and was not verified.
 
@@ -66,17 +87,19 @@ The image build, container start, health check and prediction smoke test were ru
 | Path | Contents |
 |---|---|
 | `src/fscl/data` | dataset registry, pinned downloads, class/sample splits, episode sampler, image cache |
-| `src/fscl/models` | backbones split into frozen trunk + tunable `layer4`, cached trunk features |
-| `src/fscl/fewshot` | prototypes, linear probe, fine-tuning, ProtoNet, MAML/FOMAML/ANIL |
+| `src/fscl/models` | backbones split into frozen trunk + tunable top (`layer4` / last ViT block), cached features |
+| `src/fscl/fewshot` | prototypes, linear probe, fine-tuning, ProtoNet, MAML/FOMAML/ANIL, augmented feature bank |
 | `src/fscl/continual` | class-incremental learner (NCM, fine-tune, replay, EWC, LwF, combinations), protocol |
 | `src/fscl/adaptive` | session features and the meta-learned strategy selector |
 | `src/fscl/ssl` | SimCLR |
 | `src/fscl/metrics.py` | accuracy, forgetting, BWT/FWT, CIs, Holm adjustment |
-| `src/fscl/experiments` | runners driven by YAML configs; checkpointing; per-seed resume |
+| `src/fscl/experiments` | runners driven by YAML configs; tuning; calibration; per-seed resume |
+| `src/fscl/analysis.py` | seed-level statistics, Wilcoxon + Holm, checkpoint-level variance |
 | `src/fscl/tracking.py`, `db/`, `api/` | JSON + MLflow run records, SQLAlchemy/Alembic schema, FastAPI |
+| `src/fscl/inference.py`, `worker.py` | prediction engine for `/predict`; job worker process |
 | `src/fscl/viz/report.py` | all figures and result tables, generated from run records |
 | `configs/` | one YAML per experiment; `*_smoke.yaml` for fast checks |
-| `scripts/` | hyper-parameter tuning on non-test data, full pipeline |
+| `scripts/` | study-config generation from tuning results, GPU queue, smoke tests |
 | `tests/` | unit, integration (end-to-end on synthetic data) and platform tests |
 
 ## Documentation
