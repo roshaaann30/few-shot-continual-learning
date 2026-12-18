@@ -192,7 +192,9 @@ def _embedding_predictor(
     emb = embed(top, bank.plain, device)
     views = None
     if bank.views is not None:
-        views = torch.stack([embed(top, bank.views[v], device) for v in range(bank.n_views)])
+        # bank.views is dataset-wide: take this pool's rows so positions match ``emb``
+        pool_views = bank.views[:, bank.rows]
+        views = torch.stack([embed(top, pool_views[v], device) for v in range(bank.n_views)])
 
     def predict(ep: Episode) -> torch.Tensor:
         sy = ep.support_y.to(device)

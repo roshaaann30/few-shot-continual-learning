@@ -16,3 +16,7 @@ mlruns/
 logs/
 .docker-data/
 reports/
+
+# per-seed resume checkpoints and quarantined results (never reported)
+results/partial/
+results/invalid/

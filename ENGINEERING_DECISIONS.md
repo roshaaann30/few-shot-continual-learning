@@ -215,3 +215,16 @@ validation categories exactly as in the main study, and the same fitted predicto
 also evaluated on episodes over all 6 NEU steel-defect classes (`extra_novel`, keys
 `neu_cls:{N}w{K}s`). N-way is capped by the class count (10-way is skipped, not faked).
 This tests whether the MVTec conclusions transfer to an unseen domain without retraining.
+
+## B. Bug found by an experiment: augmented support sets used the wrong images
+The first augmentation-ablation seeds showed every fixed-embedding method (frozen
+prototypes, linear probe, supervised pre-training, ProtoNet) at chance level, while
+fine-tuning and the MAML family were normal. Frozen prototypes do not train, so the cause
+had to be in evaluation. `_embedding_predictor` embedded the *dataset-wide* view tensor and
+indexed it with *pool* positions, so support images were paired with other images' features.
+The fine-tuning path maps positions through `FeatureBank.rows` and was unaffected, as were
+all runs without augmentation (no view tensor exists): the main study, H6 and tuning.
+Fix: embed `bank.views[:, bank.rows]`. Regression test (`tests/test_feature_bank.py`):
+with every view identical to the plain image, predictions must equal the un-augmented ones;
+it failed before the fix. The two invalid seeds were moved to `results/invalid/` (not
+reported) and the ablation was rerun from seed 0.
