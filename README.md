@@ -22,11 +22,16 @@ Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)*
   supervised DeiT of the same architecture in 18/18 paired comparisons.
 * **In-domain self-supervision did not help:** SimCLR on the 745 base-category images
   degraded ImageNet features (17/18 comparisons).
-* **Plain fine-tuning beats prototypes and every meta-learner, even at 1 shot.** Fine-tuning
-  the last ResNet stage wins all 27 paired (setting × seed) comparisons against frozen
-  prototypes (+5.1 points on average), at ~800× the adaptation cost. ProtoNet, MAML,
-  first-order MAML and ANIL meta-trained on the base categories all lose to frozen ImageNet
-  prototypes (27/27); ordinary supervised training on the same categories helps (+1.6).
+* **Plain fine-tuning beats prototypes and every meta-learner, even at 1 shot.** With
+  hyper-parameters from an equal-budget search and 10 seeds, fine-tuning the last ResNet
+  stage beats frozen prototypes on all 60 paired (setting × seed) comparisons (+5.2 points),
+  at ~700× the adaptation cost. ProtoNet, MAML, first-order MAML and ANIL all lose to frozen
+  ImageNet prototypes (60/60); ordinary supervised training on the base categories helps
+  (+1.6). With 10 seeds and 56 comparisons, Holm correction cannot reach p < 0.05 here
+  (floor 0.109); see EXPERIMENTS.md.
+* **The ranking holds on an unseen domain.** The same MVTec-trained models, evaluated on
+  NEU-CLS steel defects without retraining, rank the same way (fine-tuning 97.8 % at 5-way
+  5-shot); first-order MAML collapses there on 8 of 10 seeds.
 * **Replay stops catastrophic forgetting.** In 5-session few-shot class-incremental learning
   on MVTec, naive fine-tuning ends at 11 % accuracy (64 points forgotten); keeping two images
   per class gives 60 %, and replay+EWC 61 %, against 63 % for joint training.
@@ -34,9 +39,9 @@ Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)*
   same tuned strength.
 * **Negative result:** the adaptive per-session strategy selector always chose replay, and
   even an oracle selector gains ≤ 2 points. A fixed combination (replay+EWC) is better.
-* **Negative result:** starting the continual learner from a ProtoNet meta-trained network
-  lowered final accuracy by 2–6 points for most strategies (one checkpoint tested; see
-  EXPERIMENTS.md §5 for why only one).
+* **Negative result:** starting the continual learner from a meta-trained ProtoNet network
+  lowers final accuracy for 6 of 7 strategies (−1.9 to −8.4 points, significant after Holm
+  correction across 10 independent checkpoints), and which checkpoint you start from matters.
 
 ## How it works
 

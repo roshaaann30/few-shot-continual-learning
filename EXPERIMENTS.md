@@ -1,23 +1,35 @@
 # Experiments and results
 
 Every number below is taken from the generated report [`docs/figures/RESULTS.md`](docs/figures/RESULTS.md),
-which `fscl report` builds from the run records in `results/runs/`. Protocols, metrics and
+which `fscl report` builds from the run records in `results/runs/`, or from the analysis
+tables that `fscl analyze` writes to `results/analysis/` (raw per-seed CSV + summaries). Protocols, metrics and
 hypotheses are defined in [`docs/RESEARCH.md`](docs/RESEARCH.md); commands are in
 [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md).
 
-Accuracies are in percent. "±" is a 95 % t-interval over seeds (3 seeds for few-shot,
-10 for continual). Paired comparisons use the same episodes or sessions for every method.
+Accuracies are in percent. "±" is a 95 % t-interval over seeds (3 seeds for the
+representation study, 10 for the main few-shot study and continual learning). Paired
+comparisons use the same episodes or sessions for every method.
+
+**How to read the significance tests.** Tests are paired Wilcoxon signed-rank over seeds,
+Holm-adjusted over all comparisons of one run, as specified in RESEARCH.md before the runs.
+With 10 seeds the exact two-sided Wilcoxon p-value cannot go below 2/1024 = 0.00195, and
+the main few-shot study makes 56 comparisons against each reference, so its smallest
+attainable Holm-adjusted p is 56 × 0.00195 = 0.109. **No comparison in §2 can therefore
+reach p < 0.05 after correction, however consistent it is.** We report this as a design
+limitation and do not redefine the family after seeing the data; §2 instead reports how many
+of the 10 seeds favour each method and the 95 % interval of the paired difference.
 
 ## Summary of findings
 
 | | Hypothesis | Verdict | Evidence |
 |---|---|---|---|
 | H1 | Self-supervised representations transfer better | **Supported for DINO vs DeiT; refuted for in-domain SimCLR** | DINO > DeiT in 18/18 cells (+3.0 pts); SimCLR < ImageNet in 17/18 (−3.1 pts) |
-| H2 | Prototypes beat fine-tuning at ≤ 5 shots | **Refuted** | fine-tuning wins 27/27 cells (+5.1 pts), including every 1-shot setting, at ~800× the adaptation cost |
-| H3 | Meta-learning beats plain transfer | **Not supported** | every meta-learner loses to frozen prototypes in 27/27 cells; supervised base pre-training wins 27/27 (+1.6) |
+| H2 | Prototypes beat fine-tuning at ≤ 5 shots | **Refuted** | fine-tuning beats frozen prototypes on 60/60 MVTec and 20/20 NEU (setting × seed) pairs (+5.2 / +6.0 pts), including every 1-shot setting, at ~700× the adaptation cost; not significant after Holm correction (floor 0.109, see above) |
+| H3 | Meta-learning beats plain transfer | **Not supported** | every meta-learner loses to frozen prototypes on 60/60 MVTec pairs; supervised base pre-training wins 60/60 (+1.6) |
+| — | Conclusions transfer to an unseen domain (NEU-CLS, no retraining) | **Yes, for the ranking** | fine-tune > linear probe ≈ supervised base > prototypes > ProtoNet on NEU as on MVTec; first-order MAML collapses on NEU on 8/10 seeds |
 | H4 | Replay/EWC reduce forgetting vs fine-tuning | **Supported** (EWC only on MVTec) | forgetting 63.6 → 3.3 (replay), 5.4 (EWC) on MVTec 5-shot |
 | H5 | Adaptive per-session selector beats every fixed strategy | **Not supported** | selector chose replay at every session; replay+EWC ≥ adaptive |
-| H6 | ProtoNet initialisation helps the continual learner | **Not supported** (one checkpoint) | the meta-trained start lowers final accuracy in 23/28 cells (−2 to −6 pts per strategy); untested for significance |
+| H6 | ProtoNet initialisation helps the continual learner | **Refuted** (10 checkpoints) | lowers final accuracy for 6 of 7 strategies (−1.9 to −8.4 pts, Holm p ≤ 0.039 with checkpoints as the unit); no effect on naive fine-tuning; which checkpoint matters for 4 strategies |
 
 ---
 
@@ -62,60 +74,112 @@ Paired comparisons over all 18 (setting × seed) cells, mixed and within-product
   (ENGINEERING_DECISIONS D17, fixed since); it is a valid random network, but re-running
   will draw a different one.
 
-## 2. Few-shot methods (H2, H3) — `configs/fewshot_main.yaml`
+## 2. Few-shot methods (H2, H3) — `configs/fewshot_main10.yaml`
 
-ImageNet ResNet-18, 300 paired episodes × 3 seeds per setting on the novel categories. All
-base-category training (meta-learners, supervised pre-training) selects its checkpoint on the
-validation categories; fine-tuning picks its step count and learning rate the same way
-(50 steps, lr 1e-4 on every seed). Test episodes are never used for selection.
+ImageNet ResNet-18, 10 seeds, 300 paired episodes per seed and setting on the novel MVTec
+categories. The run was paused once at a seed boundary and resumed (seeds are independent
+and every seed's training and episodes are seeded, so this does not change results). Hyper-parameters come from an **equal-budget random
+search** (`configs/tune_main.yaml`: 10 trials per method, trial 0 = the defaults, scored on
+validation categories with episodes seeded apart from the checkpoint-selection episodes;
+`results/tuning/tune_main/`). Base-category training selects its checkpoint on the
+validation categories. Test episodes are never used for tuning or selection.
 
-| method | 5w5s | 10w5s | within 4w1s | within 4w5s | within 4w10s | ms / episode (5w5s) |
-|---|---|---|---|---|---|---|
-| frozen prototypes | 79.4 ± 2.4 | 65.0 ± 1.1 | 43.5 ± 3.7 | 53.9 ± 4.5 | 57.6 ± 3.6 | 1.6 |
-| linear probe | 80.6 ± 2.6 | 66.2 ± 0.6 | 43.9 ± 3.5 | 56.4 ± 3.6 | 61.7 ± 4.5 | 204 |
-| fine-tune (layer4 + head) | **82.0 ± 2.8** | **70.3 ± 1.2** | **46.9 ± 2.7** | **61.0 ± 4.0** | **69.4 ± 3.8** | 1239 |
-| supervised base pre-training + prototypes | 80.2 ± 2.3 | 66.7 ± 1.8 | 46.1 ± 3.0 | 56.0 ± 2.1 | 59.1 ± 2.8 | 1.6 |
-| ProtoNet (meta-trained) | 78.3 ± 1.7 | 63.1 ± 5.4 | 42.1 ± 6.1 | 52.3 ± 8.3 | 55.8 ± 9.2 | 1.3 |
-| MAML (second order) | 72.2 ± 4.4 | 46.9 ± 15.9 | 34.9 ± 8.3 | 39.2 ± 14.8 | 41.8 ± 17.0 | 108 |
-| first-order MAML | 70.9 ± 11.6 | 48.6 ± 11.2 | 36.4 ± 14.7 | 40.8 ± 18.8 | 43.1 ± 19.4 | 122 |
-| ANIL | 72.8 ± 8.2 | 51.3 ± 7.2 | 37.5 ± 12.4 | 42.8 ± 14.6 | 44.4 ± 16.3 | 59 |
+| method | 5w1s | 5w5s | 10w5s | within 4w1s | within 4w5s | within 4w10s | ms / episode (5w5s) |
+|---|---|---|---|---|---|---|---|
+| frozen prototypes | 74.2 ± 0.5 | 80.2 ± 0.7 | 65.0 ± 0.3 | 43.7 ± 0.8 | 54.9 ± 1.3 | 58.3 ± 0.7 | 1.8 |
+| linear probe | 74.5 ± 0.4 | 81.7 ± 0.6 | 67.3 ± 0.3 | 44.4 ± 1.0 | 58.2 ± 1.3 | 64.0 ± 0.6 | 102 |
+| fine-tune (layer4 + head) | 75.3 ± 0.4 | **83.0 ± 0.8** | **70.3 ± 0.3** | **47.2 ± 1.0** | **61.5 ± 1.2** | **70.1 ± 0.8** | 1237 |
+| supervised base pre-training + prototypes | **75.6 ± 0.5** | 81.2 ± 0.7 | 66.5 ± 0.5 | 46.3 ± 0.9 | 56.7 ± 1.4 | 59.7 ± 0.6 | 1.6 |
+| ProtoNet (meta-trained) | 73.4 ± 0.7 | 79.2 ± 1.0 | 63.4 ± 1.3 | 42.3 ± 1.2 | 53.2 ± 2.0 | 56.6 ± 2.2 | 1.3 |
+| MAML (second order) | 67.2 ± 0.4 | 68.9 ± 1.0 | 60.8 ± 0.2 | 34.5 ± 0.7 | 37.0 ± 0.5 | 37.2 ± 0.6 | 108 |
+| first-order MAML | 68.1 ± 2.2 | 71.1 ± 2.4 | 47.7 ± 2.9 | 35.1 ± 2.9 | 39.3 ± 3.8 | 41.6 ± 4.5 | 108 |
+| ANIL | 69.1 ± 0.8 | 72.0 ± 1.4 | 60.2 ± 1.3 | 34.8 ± 0.9 | 40.2 ± 1.1 | 41.9 ± 1.2 | 53 |
 
-All nine settings (including 5w1s, 5w10s, 10w1s, 10w10s) are in the generated report.
-Paired over all 27 (setting × seed) cells, against frozen prototypes:
+Chance: 20 % (5-way), 10 % (10-way), 25 % (within-product 4-way). Macro-F1, median, min and
+max per setting: `results/analysis/fewshot_main10/summary_*.csv`.
 
-| comparison | cells favouring first | mean diff (pts) | range |
-|---|---|---|---|
-| fine-tune − prototypes | 27/27 | +5.1 | +0.6 to +12.2 |
-| supervised base − prototypes | 27/27 | +1.6 | +0.4 to +3.8 |
-| linear probe − prototypes | 27/27 | +1.5 | +0.0 to +4.4 |
-| ProtoNet (meta) − prototypes | 0/27 | −1.5 | −5.0 to −0.1 |
-| ANIL − prototypes | 0/27 | −9.5 | −18.5 to −1.7 |
-| first-order MAML − prototypes | 0/27 | −11.3 | −21.0 to −1.6 |
-| MAML − prototypes | 0/27 | −12.0 | −28.5 to −2.6 |
+Paired against frozen prototypes, every (setting × seed) pair; NEU rows are §2b:
+
+| comparison | pairs favouring first | mean diff (pts), range over settings |
+|---|---|---|
+| MVTec: fine-tune − prototypes | 60/60 | +5.2 (+1.1 to +11.8) |
+| MVTec: linear probe − prototypes | 59/60 | +2.3 (+0.3 to +5.7) |
+| MVTec: supervised base − prototypes | 60/60 | +1.6 (+1.0 to +2.6) |
+| MVTec: ProtoNet (meta) − prototypes | 0/60 | −1.4 (−1.8 to −0.8) |
+| MVTec: ANIL − prototypes | 0/60 | −9.7 (−16.4 to −4.8) |
+| MVTec: MAML − prototypes | 0/60 | −11.8 (−21.1 to −4.2) |
+| MVTec: first-order MAML − prototypes | 0/60 | −12.2 (−17.3 to −6.1) |
+
+Every one of these 95 % intervals of the paired difference excludes zero. Holm-adjusted p is
+0.109 for all of them, the floor explained at the top.
 
 **Findings.**
-* **H2 is refuted: fine-tuning wins even at 1 shot.** It beats frozen prototypes in every
-  cell, including all three 1-shot settings (+0.8, +2.0 and +3.4 pts at 5-way, 10-way and
-  within-product), and the margin grows with shots (+11.8 at within-product 10-shot). The
-  price is adaptation cost: about 1.2 s per episode against 1.6 ms, roughly 800×.
-* **H3 is not supported: no meta-learner beats plain transfer.** Every meta-learner is below
-  frozen ImageNet prototypes in all 27 cells. The only base-category training that helps is
-  ordinary supervised classification (+1.6 pts, 27/27), whose validation accuracy also rises
-  steadily during training on every seed (about 0.69 → 0.77).
-* **Episodic meta-training on 745 base images is unstable.** Validation accuracy fluctuates
-  and often falls below its starting value. Checkpoint selection therefore kept the untrained
-  weights (iteration 0) for ProtoNet on seeds 1 and 2, and for first-order MAML and ANIL on
-  seed 2; those untrained seeds are the best seeds of their methods at 5w5s. The MAML family's
-  wide intervals come from seed-to-seed swings of more than 10 pts (e.g. MAML 10w5s: 53.0, 47.6,
-  40.2).
-* **The ProtoNet row mixes two effects.** ProtoNet is evaluated with the unnormalised squared
-  Euclidean distance it is trained with (Snell et al.), frozen prototypes with L2-normalised
-  features. On seeds 1 and 2 the weights are identical to ImageNet's, so their gap (−0.5 pts on
-  average) is the distance metric alone; on seed 0, the only seed where meta-training changed
-  the weights, the gap is −3.4 pts. Meta-training itself therefore cost about 3 pts on the
-  one seed where it was selected.
-* MAML here uses a zero-initialised per-episode head (D15). Its deficit is not a missing
-  second-order term: first-order MAML and ANIL are no better.
+* **H2 is refuted: fine-tuning beats prototypes even at 1 shot,** on every seed of both
+  MVTec 1-shot settings (+1.1 pts mixed 5-way, +3.5 within-product) and of NEU 1-shot
+  (+7.2), and the margin
+  grows with shots (+11.8 at within-product 10-shot). It is the best method in 5 of 6
+  settings; at mixed 5-way 1-shot, supervised base pre-training is ahead by 0.4 pts (8/10
+  seeds). The price is adaptation cost: 1.24 s per episode against 1.8 ms, about 700×.
+* **H3 is not supported: no meta-learner beats plain transfer.** All four lose to frozen
+  ImageNet prototypes on every pair. The only base-category training that helps is ordinary
+  supervised classification (+1.6 pts, 60/60), whose validation accuracy rose on every seed
+  (selected at the last evaluation, iteration 330, on all 10).
+* **Meta-training rarely improved validation accuracy at all.** Checkpoint selection on the
+  validation categories kept the *untrained* ImageNet weights (iteration 0) for MAML on
+  **all 10 seeds** and for ProtoNet on 8 of 10; first-order MAML kept them on 2 seeds, ANIL
+  on none. The MAML row therefore measures MAML-style episodic adaptation (5 inner steps
+  with a zero-initialised head, D15) starting from ImageNet weights, not a meta-trained
+  network, and its deficit is a property of that adaptation rule on 745 base images.
+  The ProtoNet row is mostly ImageNet weights evaluated with the unnormalised squared
+  Euclidean distance ProtoNet is trained with, so its −1.4 pts are largely the distance
+  metric. The effect of *meta-trained* weights is measured directly in §5.
+* **Tuning moved the transfer methods little and the meta-learners a lot.** Against the
+  earlier 3-seed study on default hyper-parameters (superseded; record kept in
+  `results/runs/`), the five transfer methods moved by at most 2.3 pts in every setting
+  (linear probe, within-product 10-shot). The meta-learners moved by up to +13.9 pts (MAML,
+  10w5s) and +8.9 (ANIL, 10w5s), and down by up to 4.6 within-product. No method changed its
+  position relative to frozen prototypes.
+
+## 2b. Cross-domain: the same models on NEU-CLS steel defects (no retraining)
+
+NEU-CLS has 6 classes, too few to split into base/validation/novel for meta-training. The
+models of §2, trained and selected on MVTec only, were also evaluated on episodes over all
+6 NEU classes, on the same 10 seeds (`extra_novel` in the config; D27). 10-way and
+within-product settings do not exist for NEU and were skipped rather than approximated.
+
+| method | NEU 5w1s | NEU 5w5s | MVTec 5w5s (same models) |
+|---|---|---|---|
+| frozen prototypes | 77.9 ± 0.5 | 93.1 ± 0.2 | 80.2 ± 0.7 |
+| linear probe | 80.5 ± 0.4 | 95.5 ± 0.2 | 81.7 ± 0.6 |
+| fine-tune (layer4 + head) | **85.1 ± 0.5** | **97.8 ± 0.1** | **83.0 ± 0.8** |
+| supervised base pre-training + prototypes | 80.6 ± 1.1 | 94.5 ± 0.6 | 81.2 ± 0.7 |
+| ProtoNet (meta-trained) | 74.2 ± 1.4 | 90.9 ± 2.1 | 79.2 ± 1.0 |
+| MAML (second order) | 79.1 ± 0.6 | 91.4 ± 0.2 | 68.9 ± 1.0 |
+| first-order MAML | 44.1 ± 11.6 | 49.1 ± 13.2 | 71.1 ± 2.4 |
+| ANIL | 76.6 ± 0.9 | 90.3 ± 0.7 | 72.0 ± 1.4 |
+
+| comparison (NEU) | pairs favouring first | mean diff (pts) |
+|---|---|---|
+| fine-tune − prototypes | 20/20 | +6.0 |
+| linear probe − prototypes | 20/20 | +2.5 |
+| supervised base − prototypes | 20/20 | +2.1 |
+| MAML − prototypes | 10/20 | −0.2 |
+| ANIL − prototypes | 1/20 | −2.0 |
+| ProtoNet (meta) − prototypes | 0/20 | −2.9 |
+| first-order MAML − prototypes | 0/20 | −38.9 |
+
+**Findings.**
+* **The ranking of the transfer methods carries over to an unseen domain:** fine-tuning
+  first, then linear probe and supervised pre-training, then frozen prototypes, then
+  ProtoNet, on every seed.
+* **MAML is the exception that is not a contradiction:** on NEU it ties frozen prototypes
+  (10/20 pairs) instead of losing by 12 pts. Since MAML kept the ImageNet weights on every
+  seed (§2), this says its episodic head adaptation suits NEU's six visually distinct
+  classes better than MVTec's fine-grained defect types; it is not a meta-learning effect.
+* **First-order MAML collapses on NEU on 8 of 10 seeds** (5w5s: 32–50 % on 8 seeds, 82–83 %
+  on the 2 seeds where checkpoint selection kept the ImageNet weights), while it is merely
+  weak on MVTec. Its meta-trained weights overfit MVTec's base categories badly enough to
+  break on a new domain, a failure that in-domain validation did not reveal.
 
 ## 3. Few-shot class-incremental learning (H4) — `configs/continual_mvtec.yaml`, `continual_neu.yaml`, `continual_mvtec_1shot.yaml`
 
@@ -181,40 +245,47 @@ is small, and a combination applied throughout (replay+EWC) is worth more than c
 per session. H5 is not supported. A selector would need either a candidate set with more
 complementary strategies or richer session features; this was not attempted.
 
-## 5. ProtoNet-initialised continual learner (H6) — `configs/continual_mvtec_protoinit.yaml`
+## 5. ProtoNet-initialised continual learner (H6) — `configs/continual_h6_protoinit.yaml`
 
-Identical to the MVTec 5-shot study (§3, same 10 seeds and sessions) except that the
-learner's trainable `layer4` starts from the ProtoNet checkpoint of §2 instead of ImageNet.
-Continual seed *s* uses the checkpoint of few-shot seed *s* mod 3.
+Identical to the MVTec 5-shot study (§3) except that the learner's trainable `layer4` starts
+from a meta-trained ProtoNet checkpoint instead of ImageNet. The earlier version of this
+study could test only one checkpoint (selection kept the ImageNet weights on the other
+seeds). This version uses, for each of the 10 seeds of §2, the best ProtoNet checkpoint
+**after** at least one training iteration (iterations 250–1250, chosen on validation
+categories), so every checkpoint is a genuinely meta-trained network. Each checkpoint
+initialises 3 continual seeds (30 seeds in all); the baseline (`continual_h6_imagenet.yaml`)
+runs the same 30 seeds from ImageNet. The analysed unit is the **checkpoint**: per
+checkpoint, the effect is averaged over its 3 seeds, then tested across the 10 checkpoints
+(Wilcoxon, Holm over the 7 strategies), and a one-way ANOVA asks whether checkpoints differ.
 
-**Only one real checkpoint was tested.** Checkpoint selection kept the ImageNet weights for
-ProtoNet seeds 1 and 2 (§2), so continual seeds 1, 2, 4, 5, 7 and 8 started from weights
-bit-identical to the baseline and reproduce it (largest difference 0.5 pts, GPU
-non-determinism). Only seeds 0, 3, 6 and 9 test the hypothesis, and they all share one
-meta-trained checkpoint. The generated report averages all 10 seeds and therefore dilutes
-the effect; the table below uses the four informative seeds.
+Final accuracy, ProtoNet start minus ImageNet start (pts; `results/analysis/continual_h6_protoinit/`):
 
-Final accuracy, ProtoNet start minus ImageNet start, paired by seed (pts):
-
-| strategy | seed 0 | seed 3 | seed 6 | seed 9 | mean |
+| strategy | mean effect | 95 % CI over checkpoints | checkpoints with a positive effect | Holm p | checkpoints differ (ANOVA p) |
 |---|---|---|---|---|---|
-| NCM | −5.9 | −2.9 | −4.9 | −8.8 | −5.6 |
-| fine-tune | +0.0 | +0.3 | +0.2 | −0.5 | −0.0 |
-| replay | −2.9 | −1.3 | −3.3 | −1.3 | −2.2 |
-| EWC | −5.4 | −4.5 | −5.6 | +0.3 | −3.8 |
-| LwF | −1.9 | −8.5 | −6.4 | −3.3 | −5.0 |
-| replay + EWC | −5.1 | −2.2 | −3.5 | −3.7 | −3.6 |
-| joint | −3.4 | +0.0 | −5.3 | −4.9 | −3.4 |
+| NCM | −8.0 | −10.2 to −5.8 | 0/10 | 0.014 | 0.029 |
+| fine-tune | +0.0 | −0.4 to +0.4 | 5/10 | 0.922 | 0.174 |
+| replay | −2.7 | −4.2 to −1.2 | 1/10 | 0.020 | 0.003 |
+| EWC | −8.4 | −12.4 to −4.4 | 1/10 | 0.020 | 0.0002 |
+| LwF | −5.8 | −8.3 to −3.3 | 0/10 | 0.014 | 0.168 |
+| replay + EWC | −2.1 | −3.6 to −0.5 | 2/10 | 0.039 | 0.005 |
+| joint | −1.9 | −3.0 to −0.9 | 1/10 | 0.020 | 0.208 |
+
+Forgetting rises with the ProtoNet start for EWC (+7.8 pts, 10/10 checkpoints, Holm p 0.014)
+and LwF (+5.4, 9/10, p 0.029), and falls for naive fine-tuning (−2.4, p 0.014); the other
+strategies show no significant change (`h6_forgetting.csv`).
 
 **Findings.**
-* **H6 is not supported; the evidence points the other way.** With the meta-trained start,
-  final accuracy drops in 23 of the 28 strategy × seed cells, by 2–6 pts on average, for every
-  strategy except naive fine-tuning (which forgets everything either way). NCM's drop (−5.6)
-  shows the meta-trained features themselves are worse for these novel products, consistent
-  with ProtoNet's −3.4 on few-shot seed 0.
-* This is the effect of **one** checkpoint, so it says nothing about seed-to-seed variance
-  of meta-training. With four informative seeds no test reaches significance (the smallest
-  attainable two-sided Wilcoxon p is 0.125), and none is claimed.
+* **H6 is refuted.** Starting from meta-trained ProtoNet weights lowers final accuracy for
+  every strategy that uses the features (6 of 7), significantly after correction, by 1.9 to
+  8.4 pts. Naive fine-tuning is unaffected because it forgets almost everything either way.
+* **The meta-trained features themselves are worse for these novel products:** NCM, which
+  only uses the features, loses 8.0 pts. This agrees with §2, where validation-based
+  selection preferred the ImageNet weights on 8 of 10 seeds.
+* **Which checkpoint you start from matters.** For EWC, replay, replay+EWC and NCM the
+  between-checkpoint variance exceeds the within-checkpoint (seed) variance (ANOVA p 0.0002
+  to 0.03); EWC's effect ranges from −19.5 to +0.2 pts across checkpoints. A single
+  checkpoint, as in the earlier version of this study, would have been misleading in size,
+  though not in direction.
 
 ## 6. Compute
 
