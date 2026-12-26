@@ -1,0 +1,40 @@
+# API + PostgreSQL. Credentials come from .env (see .env.example); nothing is hard-coded.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: fscl
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d fscl"]
+      interval: 5s
+      retries: 10
+  api:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      FSCL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/fscl
+      FSCL_API_KEY: ${FSCL_API_KEY:-}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - ${FSCL_DATA_DIR_HOST:-./.docker-data}:/data
+      - fscl-artifacts:/artifacts
+  worker:
+    # Runs experiment jobs queued through the API (fscl.worker); scale with --scale worker=N.
+    build: .
+    # Waits for the API, which applies the migrations, so the two never migrate concurrently.
+    command: ["fscl", "worker"]
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      FSCL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/fscl
+    healthcheck: {disable: true}
+    volumes:
+      - ${FSCL_DATA_DIR_HOST:-./.docker-data}:/data
+      - fscl-artifacts:/artifacts
+volumes:
+  pgdata: {}
+  fscl-artifacts: {}

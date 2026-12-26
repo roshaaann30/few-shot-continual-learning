@@ -1,0 +1,23 @@
+# Equal-budget random search (Phase 4C): 10 configurations per method, trial 0 = default.
+# Base categories for training, validation categories (toothbrush, wood) for scoring.
+# Output: results/tuning/tune_main/{trials.jsonl,best.json}; best.json["method_params"]
+# is copied verbatim into configs/fewshot_main10.yaml.
+kind: tune
+name: tune_main
+dataset: mvtec_ad
+backbone: resnet18_imagenet
+methods: [linear_probe, finetune, supervised_base, protonet_meta, maml, fomaml, anil]
+trials: 10
+seed: 100
+score_shots: [1, 5]
+score_way: 5
+score_episodes: 150
+n_query: 5
+meta:
+  val_every: 250
+  val_episodes: 100
+  train_shot: 5
+  train_query: 3
+  # Trial 0 must be the configuration of the 3-seed study (configs/fewshot_main.yaml).
+  maml_inner_lr: 0.01
+  maml_inner_lr_top: 0.0005

@@ -1,0 +1,11 @@
+kind: continual
+name: continual_smoke
+dataset: mvtec_ad
+protocol: mvtec_fscil
+shots: 5
+strategies: [ncm, finetune, replay, ewc, lwf]
+include_joint: true
+include_adaptive: true
+selector_sim_sequences: 3
+seeds: [0, 1]
+steps: 10

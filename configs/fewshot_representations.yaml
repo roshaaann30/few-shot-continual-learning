@@ -1,0 +1,14 @@
+# H1: does self-supervised pre-training help few-shot defect recognition?
+# Training-free methods only, so differences are attributable to the representation.
+# Matched pairs: DeiT-S (supervised) vs DINO ViT-S (self-supervised), same architecture;
+# ResNet-18 ImageNet vs ResNet-18 + in-domain SimCLR; ResNet-18 random init = floor.
+kind: fewshot
+name: fewshot_representations
+dataset: mvtec_ad
+backbones: [resnet18_random, resnet18_imagenet, resnet18_simclr, vits16_deit, vits16_dino]
+methods: [protonet_frozen, linear_probe]
+n_way: [5]
+k_shot: [1, 5, 10]
+n_query: 5
+episodes: 300  # x3 seeds = 900 paired episodes per setting (cost: see EXPERIMENTS.md)
+seeds: [0, 1, 2]

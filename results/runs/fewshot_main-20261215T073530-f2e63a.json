@@ -1,0 +1,107 @@
+{
+ "kind": "fewshot",
+ "name": "fewshot_main",
+ "config": {
+  "kind": "fewshot",
+  "name": "fewshot_main",
+  "dataset": "mvtec_ad",
+  "resolution": 224,
+  "backbones": [
+   "resnet18_imagenet"
+  ],
+  "methods": [
+   "protonet_frozen",
+   "linear_probe",
+   "finetune",
+   "supervised_base",
+   "protonet_meta",
+   "maml",
+   "fomaml",
+   "anil"
+  ],
+  "n_way": [
+   5,
+   10
+  ],
+  "k_shot": [
+   1,
+   5,
+   10
+  ],
+  "n_query": 5,
+  "within_n_way": 4,
+  "episodes": 300,
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "meta": {
+   "iterations": 1500,
+   "val_every": 250,
+   "val_episodes": 100,
+   "train_shot": 5,
+   "train_query": 3,
+   "protonet_lr": 0.0001,
+   "maml_outer_lr": 0.0001,
+   "maml_inner_lr": 0.01,
+   "maml_inner_lr_top": 0.0005,
+   "maml_inner_steps": 5,
+   "maml_meta_batch": 2,
+   "supervised_epochs": 30,
+   "supervised_lr": 0.0001
+  },
+  "finetune": {
+   "steps": [
+    25,
+    50,
+    100
+   ],
+   "lr_top": [
+    0.0001,
+    0.001
+   ],
+   "lr_head": 0.01
+  },
+  "device": "auto"
+ },
+ "dataset": "mvtec_ad",
+ "dataset_fingerprint": "98dc36e7c900abc3",
+ "split_ids": [
+  "cls-ad20f251b0"
+ ],
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "metrics": {},
+ "details": {
+  "resumed_seeds": {
+   "resnet18_imagenet": []
+  },
+  "error": "FileNotFoundError(2, 'No such file or directory')"
+ },
+ "timings": {},
+ "checkpoints": [],
+ "environment": {
+  "python": "3.12.16",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "torch": "2.7.1+cu126",
+  "numpy": "2.2.6",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cpu_count": 12,
+  "ram_gb": 15.7,
+  "cuda_available": true,
+  "gpu": "NVIDIA GeForce RTX 2050",
+  "vram_gb": 4.0,
+  "cuda": "12.6",
+  "cudnn": 90701,
+  "torchvision": "0.22.1+cu126"
+ },
+ "git_commit": "c6830c8",
+ "started_at": "2026-12-15T07:35:30.487919+00:00",
+ "finished_at": "2026-12-15T09:38:28.801608+00:00",
+ "status": "failed",
+ "run_id": "fewshot_main-20261215T073530-f2e63a"
+}

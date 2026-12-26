@@ -1,0 +1,103 @@
+{
+ "grid": [
+  {
+   "inner_lr_head": 0.001,
+   "inner_lr_top": 0.0001,
+   "val_acc": 0.6313333520293236,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.001,
+   "inner_lr_top": 0.0005,
+   "val_acc": 0.5946666842699051,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.001,
+   "inner_lr_top": 0.002,
+   "val_acc": 0.4626666796207428,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.003,
+   "inner_lr_top": 0.0001,
+   "val_acc": 0.5760000173747539,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.003,
+   "inner_lr_top": 0.0005,
+   "val_acc": 0.5966666831076145,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.003,
+   "inner_lr_top": 0.002,
+   "val_acc": 0.626666683703661,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.01,
+   "inner_lr_top": 0.0001,
+   "val_acc": 0.648000018298626,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.01,
+   "inner_lr_top": 0.0005,
+   "val_acc": 0.6673333501815796,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.01,
+   "inner_lr_top": 0.002,
+   "val_acc": 0.6200000178813935,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.03,
+   "inner_lr_top": 0.0001,
+   "val_acc": 0.6420000183582306,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.03,
+   "inner_lr_top": 0.0005,
+   "val_acc": 0.6066666835546494,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.03,
+   "inner_lr_top": 0.002,
+   "val_acc": 0.6653333500027656,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.1,
+   "inner_lr_top": 0.0001,
+   "val_acc": 0.5880000168085098,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.1,
+   "inner_lr_top": 0.0005,
+   "val_acc": 0.44866667844355107,
+   "diverged": false
+  },
+  {
+   "inner_lr_head": 0.1,
+   "inner_lr_top": 0.002,
+   "val_acc": 0.5500000160932541,
+   "diverged": false
+  }
+ ],
+ "best": {
+  "inner_lr_head": 0.01,
+  "inner_lr_top": 0.0005,
+  "val_acc": 0.6673333501815796,
+  "diverged": false
+ },
+ "iterations": 100,
+ "second_order": true,
+ "note": "zero-initialised per-episode head; 100 second-order meta-iterations per cell; validation categories only; single seed, cell-to-cell noise ~+-3 pts"
+}

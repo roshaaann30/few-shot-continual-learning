@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+data/raw/
+data/cache/
+artifacts/
+mlruns/
+*.db
+*.pt
+*.pth
+.env
+logs/
+.docker-data/
+reports/
+
+# per-seed resume checkpoints and quarantined results (never reported)
+results/partial/
+results/invalid/

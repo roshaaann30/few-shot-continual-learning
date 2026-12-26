@@ -1,0 +1,438 @@
+{
+  "name": "tune_dino",
+  "git_commit": "e3ab938",
+  "config": {
+    "kind": "tune",
+    "name": "tune_dino",
+    "dataset": "mvtec_ad",
+    "resolution": 224,
+    "backbone": "vits16_dino",
+    "methods": [
+      "linear_probe",
+      "finetune",
+      "supervised_base",
+      "protonet_meta",
+      "maml",
+      "fomaml",
+      "anil"
+    ],
+    "trials": 5,
+    "seed": 100,
+    "score_shots": [
+      1,
+      5
+    ],
+    "score_way": 5,
+    "score_episodes": 150,
+    "n_query": 5,
+    "meta": {
+      "iterations": 1500,
+      "val_every": 250,
+      "val_episodes": 100,
+      "train_shot": 5,
+      "train_query": 3,
+      "protonet_lr": 0.0001,
+      "maml_outer_lr": 0.0001,
+      "maml_inner_lr": 0.01,
+      "maml_inner_lr_top": 0.0005,
+      "maml_inner_steps": 5,
+      "maml_meta_batch": 2,
+      "supervised_epochs": 30,
+      "supervised_lr": 0.0001
+    },
+    "device": "auto"
+  },
+  "search_spaces": {
+    "linear_probe": {
+      "lr": [
+        "log",
+        0.001,
+        1.0
+      ],
+      "steps": [
+        "choice",
+        [
+          50,
+          100,
+          200,
+          400
+        ]
+      ],
+      "weight_decay": [
+        "log",
+        1e-05,
+        0.1
+      ]
+    },
+    "finetune": {
+      "steps": [
+        "choice",
+        [
+          10,
+          25,
+          50,
+          100,
+          150
+        ]
+      ],
+      "lr_top": [
+        "log",
+        1e-05,
+        0.003
+      ],
+      "lr_head": [
+        "log",
+        0.001,
+        0.1
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "supervised_base": {
+      "lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "epochs": [
+        "choice",
+        [
+          10,
+          20,
+          30,
+          50
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "protonet_meta": {
+      "lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500,
+          2500
+        ]
+      ],
+      "train_shot": [
+        "choice",
+        [
+          1,
+          5
+        ]
+      ]
+    },
+    "maml": {
+      "outer_lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "inner_lr": [
+        "log",
+        0.001,
+        0.3
+      ],
+      "inner_lr_top": [
+        "log",
+        1e-05,
+        0.003
+      ],
+      "inner_steps": [
+        "choice",
+        [
+          1,
+          3,
+          5
+        ]
+      ],
+      "meta_batch": [
+        "choice",
+        [
+          2,
+          4
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "fomaml": {
+      "outer_lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "inner_lr": [
+        "log",
+        0.001,
+        0.3
+      ],
+      "inner_lr_top": [
+        "log",
+        1e-05,
+        0.003
+      ],
+      "inner_steps": [
+        "choice",
+        [
+          1,
+          3,
+          5
+        ]
+      ],
+      "meta_batch": [
+        "choice",
+        [
+          2,
+          4
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "anil": {
+      "outer_lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "inner_lr": [
+        "log",
+        0.001,
+        0.3
+      ],
+      "inner_steps": [
+        "choice",
+        [
+          1,
+          3,
+          5
+        ]
+      ],
+      "meta_batch": [
+        "choice",
+        [
+          2,
+          4
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    }
+  },
+  "budget_trials_per_method": 5,
+  "method_params": {
+    "linear_probe": {
+      "lr": 0.12299972992514285,
+      "steps": 50,
+      "weight_decay": 0.005319518982947095
+    },
+    "finetune": {
+      "steps": 10,
+      "lr_top": 9.19006113216098e-05,
+      "lr_head": 0.024350555923466206,
+      "weight_decay": 1e-05
+    },
+    "supervised_base": {
+      "lr": 0.00039006833239345513,
+      "epochs": 50,
+      "weight_decay": 0.001
+    },
+    "protonet_meta": {
+      "lr": 0.0001662887857357618,
+      "weight_decay": 0.0,
+      "iterations": 500,
+      "train_shot": 5
+    },
+    "fomaml": {
+      "outer_lr": 0.00012008606568533733,
+      "inner_lr": 0.012872837977461315,
+      "inner_lr_top": 2.0569870369982432e-05,
+      "inner_steps": 1,
+      "meta_batch": 4,
+      "iterations": 1000,
+      "weight_decay": 0.0
+    },
+    "anil": {
+      "outer_lr": 0.00023785314333228894,
+      "inner_lr": 0.002955506487213524,
+      "inner_steps": 3,
+      "meta_batch": 4,
+      "iterations": 1500,
+      "weight_decay": 1e-05
+    },
+    "maml": {
+      "outer_lr": 0.0001,
+      "inner_lr": 0.01,
+      "inner_lr_top": 0.0005,
+      "inner_steps": 5,
+      "meta_batch": 2,
+      "iterations": 1500,
+      "weight_decay": 0.0
+    }
+  },
+  "best": {
+    "linear_probe": {
+      "trial": 1,
+      "score": 0.7570666653911273,
+      "per_shot": {
+        "1": 0.64426666756471,
+        "5": 0.8698666632175446
+      },
+      "default_score": 0.754666665593783
+    },
+    "finetune": {
+      "trial": 3,
+      "score": 0.7646666649977366,
+      "per_shot": {
+        "1": 0.6856000014146169,
+        "5": 0.8437333285808564
+      },
+      "default_score": 0.759200000266234
+    },
+    "supervised_base": {
+      "trial": 3,
+      "score": 0.7831999998291334,
+      "per_shot": {
+        "1": 0.7120000046491622,
+        "5": 0.8543999950091045
+      },
+      "default_score": 0.7641333329677582
+    },
+    "protonet_meta": {
+      "trial": 1,
+      "score": 0.759466667175293,
+      "per_shot": {
+        "1": 0.6570666702588399,
+        "5": 0.8618666640917461
+      },
+      "default_score": 0.7506666669249534
+    },
+    "fomaml": {
+      "trial": 2,
+      "score": 0.8059999992450079,
+      "per_shot": {
+        "1": 0.7581333343187968,
+        "5": 0.8538666641712189
+      },
+      "default_score": 0.7744000007708867
+    },
+    "anil": {
+      "trial": 2,
+      "score": 0.7876000001033148,
+      "per_shot": {
+        "1": 0.753866669734319,
+        "5": 0.8213333304723104
+      },
+      "default_score": 0.7722666643063227
+    },
+    "maml": {
+      "trial": 0,
+      "score": 0.7734666670362155,
+      "per_shot": {
+        "1": 0.7504000022013982,
+        "5": 0.7965333318710327
+      },
+      "default_score": 0.7734666670362155
+    }
+  },
+  "compute_seconds": {
+    "linear_probe": 415.8348269001581,
+    "finetune": 1598.9957343999995,
+    "supervised_base": 145.0443183000898,
+    "protonet_meta": 236.5307538001798,
+    "maml": 13636.37182929997,
+    "fomaml": 1555.8871516999789,
+    "anil": 2520.3810467998264
+  },
+  "failed_trials": {
+    "linear_probe": 0,
+    "finetune": 0,
+    "supervised_base": 0,
+    "protonet_meta": 0,
+    "maml": 0,
+    "fomaml": 0,
+    "anil": 0
+  }
+}

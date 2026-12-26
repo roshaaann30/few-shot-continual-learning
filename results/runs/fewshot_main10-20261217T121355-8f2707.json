@@ -1,0 +1,188 @@
+{
+ "kind": "fewshot",
+ "name": "fewshot_main10",
+ "config": {
+  "kind": "fewshot",
+  "name": "fewshot_main10",
+  "dataset": "mvtec_ad",
+  "resolution": 224,
+  "backbones": [
+   "resnet18_imagenet"
+  ],
+  "methods": [
+   "protonet_frozen",
+   "linear_probe",
+   "finetune",
+   "supervised_base",
+   "protonet_meta",
+   "maml",
+   "fomaml",
+   "anil"
+  ],
+  "n_way": [
+   5,
+   10
+  ],
+  "k_shot": [
+   1,
+   5,
+   10
+  ],
+  "n_query": 5,
+  "within_n_way": 4,
+  "episodes": 300,
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "meta": {
+   "iterations": 1500,
+   "val_every": 250,
+   "val_episodes": 100,
+   "train_shot": 5,
+   "train_query": 3,
+   "protonet_lr": 0.0001,
+   "maml_outer_lr": 0.0001,
+   "maml_inner_lr": 0.05,
+   "maml_inner_lr_top": 0.001,
+   "maml_inner_steps": 5,
+   "maml_meta_batch": 2,
+   "supervised_epochs": 30,
+   "supervised_lr": 0.0001
+  },
+  "finetune": {
+   "steps": [
+    25,
+    50,
+    100
+   ],
+   "lr_top": [
+    0.0001,
+    0.001
+   ],
+   "lr_head": 0.01
+  },
+  "method_params": {
+   "linear_probe": {
+    "lr": 0.030714081484757485,
+    "steps": 50.0,
+    "weight_decay": 0.0002021832785625561
+   },
+   "finetune": {
+    "steps": 50.0,
+    "lr_top": 0.0001,
+    "lr_head": 0.01,
+    "weight_decay": 0.0
+   },
+   "supervised_base": {
+    "lr": 0.0001,
+    "epochs": 30.0,
+    "weight_decay": 0.0
+   },
+   "protonet_meta": {
+    "lr": 0.0001,
+    "weight_decay": 0.0,
+    "iterations": 1500.0,
+    "train_shot": 5.0
+   },
+   "maml": {
+    "outer_lr": 0.00010456714684079552,
+    "inner_lr": 0.02459760961389491,
+    "inner_lr_top": 0.0017175709407928753,
+    "inner_steps": 5.0,
+    "meta_batch": 2.0,
+    "iterations": 500.0,
+    "weight_decay": 0.0
+   },
+   "fomaml": {
+    "outer_lr": 0.0001,
+    "inner_lr": 0.01,
+    "inner_lr_top": 0.0005,
+    "inner_steps": 5.0,
+    "meta_batch": 2.0,
+    "iterations": 1500.0,
+    "weight_decay": 0.0
+   },
+   "anil": {
+    "outer_lr": 1.3957195318267067e-05,
+    "inner_lr": 0.019875169057575522,
+    "inner_steps": 5.0,
+    "meta_batch": 4.0,
+    "iterations": 1000.0,
+    "weight_decay": 1e-05
+   }
+  },
+  "augment": {
+   "policy": "none",
+   "views": 8,
+   "seed": 0
+  },
+  "settings": [
+   "5w1s",
+   "5w5s",
+   "10w5s",
+   "wc4w1s",
+   "wc4w5s",
+   "wc4w10s"
+  ],
+  "extra_novel": [
+   "neu_cls"
+  ],
+  "save_trained_checkpoints": true,
+  "device": "auto"
+ },
+ "dataset": "mvtec_ad",
+ "dataset_fingerprint": "98dc36e7c900abc3",
+ "split_ids": [
+  "cls-ad20f251b0"
+ ],
+ "seeds": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9
+ ],
+ "metrics": {},
+ "details": {
+  "resumed_seeds": {
+   "resnet18_imagenet": []
+  },
+  "error": "MlflowException('Invalid value \"resnet18_imagenet.neu_cls:5w1s.protonet_frozen.acc\" for parameter \\'metrics[0].name\\' supplied: Names may only contain alphanumerics, underscores (_), dashes (-), periods (.), spaces ( ) and slashes (/).')"
+ },
+ "timings": {},
+ "checkpoints": [],
+ "environment": {
+  "python": "3.12.16",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "torch": "2.7.1+cu126",
+  "numpy": "2.2.6",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "cpu_count": 12,
+  "ram_gb": 15.7,
+  "cuda_available": true,
+  "gpu": "NVIDIA GeForce RTX 2050",
+  "vram_gb": 4.0,
+  "cuda": "12.6",
+  "cudnn": 90701,
+  "torchvision": "0.22.1+cu126"
+ },
+ "git_commit": "527774e",
+ "started_at": "2026-12-17T12:13:55.197415+00:00",
+ "finished_at": "2026-12-17T13:19:39.455791+00:00",
+ "status": "failed",
+ "run_id": "fewshot_main10-20261217T121355-8f2707"
+}

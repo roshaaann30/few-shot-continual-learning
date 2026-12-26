@@ -1,0 +1,438 @@
+{
+  "name": "tune_main",
+  "git_commit": "744f8e9",
+  "config": {
+    "kind": "tune",
+    "name": "tune_main",
+    "dataset": "mvtec_ad",
+    "resolution": 224,
+    "backbone": "resnet18_imagenet",
+    "methods": [
+      "linear_probe",
+      "finetune",
+      "supervised_base",
+      "protonet_meta",
+      "maml",
+      "fomaml",
+      "anil"
+    ],
+    "trials": 10,
+    "seed": 100,
+    "score_shots": [
+      1,
+      5
+    ],
+    "score_way": 5,
+    "score_episodes": 150,
+    "n_query": 5,
+    "meta": {
+      "iterations": 1500,
+      "val_every": 250,
+      "val_episodes": 100,
+      "train_shot": 5,
+      "train_query": 3,
+      "protonet_lr": 0.0001,
+      "maml_outer_lr": 0.0001,
+      "maml_inner_lr": 0.01,
+      "maml_inner_lr_top": 0.0005,
+      "maml_inner_steps": 5,
+      "maml_meta_batch": 2,
+      "supervised_epochs": 30,
+      "supervised_lr": 0.0001
+    },
+    "device": "auto"
+  },
+  "search_spaces": {
+    "linear_probe": {
+      "lr": [
+        "log",
+        0.001,
+        1.0
+      ],
+      "steps": [
+        "choice",
+        [
+          50,
+          100,
+          200,
+          400
+        ]
+      ],
+      "weight_decay": [
+        "log",
+        1e-05,
+        0.1
+      ]
+    },
+    "finetune": {
+      "steps": [
+        "choice",
+        [
+          10,
+          25,
+          50,
+          100,
+          150
+        ]
+      ],
+      "lr_top": [
+        "log",
+        1e-05,
+        0.003
+      ],
+      "lr_head": [
+        "log",
+        0.001,
+        0.1
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "supervised_base": {
+      "lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "epochs": [
+        "choice",
+        [
+          10,
+          20,
+          30,
+          50
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "protonet_meta": {
+      "lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500,
+          2500
+        ]
+      ],
+      "train_shot": [
+        "choice",
+        [
+          1,
+          5
+        ]
+      ]
+    },
+    "maml": {
+      "outer_lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "inner_lr": [
+        "log",
+        0.001,
+        0.3
+      ],
+      "inner_lr_top": [
+        "log",
+        1e-05,
+        0.003
+      ],
+      "inner_steps": [
+        "choice",
+        [
+          1,
+          3,
+          5
+        ]
+      ],
+      "meta_batch": [
+        "choice",
+        [
+          2,
+          4
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "fomaml": {
+      "outer_lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "inner_lr": [
+        "log",
+        0.001,
+        0.3
+      ],
+      "inner_lr_top": [
+        "log",
+        1e-05,
+        0.003
+      ],
+      "inner_steps": [
+        "choice",
+        [
+          1,
+          3,
+          5
+        ]
+      ],
+      "meta_batch": [
+        "choice",
+        [
+          2,
+          4
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    },
+    "anil": {
+      "outer_lr": [
+        "log",
+        1e-05,
+        0.001
+      ],
+      "inner_lr": [
+        "log",
+        0.001,
+        0.3
+      ],
+      "inner_steps": [
+        "choice",
+        [
+          1,
+          3,
+          5
+        ]
+      ],
+      "meta_batch": [
+        "choice",
+        [
+          2,
+          4
+        ]
+      ],
+      "iterations": [
+        "choice",
+        [
+          500,
+          1000,
+          1500
+        ]
+      ],
+      "weight_decay": [
+        "choice",
+        [
+          0.0,
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ]
+      ]
+    }
+  },
+  "budget_trials_per_method": 10,
+  "method_params": {
+    "linear_probe": {
+      "lr": 0.030714081484757485,
+      "steps": 50,
+      "weight_decay": 0.0002021832785625561
+    },
+    "finetune": {
+      "steps": 50,
+      "lr_top": 0.0001,
+      "lr_head": 0.01,
+      "weight_decay": 0.0
+    },
+    "supervised_base": {
+      "lr": 0.0001,
+      "epochs": 30,
+      "weight_decay": 0.0
+    },
+    "protonet_meta": {
+      "lr": 0.0001,
+      "weight_decay": 0.0,
+      "iterations": 1500,
+      "train_shot": 5
+    },
+    "maml": {
+      "outer_lr": 0.00010456714684079552,
+      "inner_lr": 0.02459760961389491,
+      "inner_lr_top": 0.0017175709407928753,
+      "inner_steps": 5,
+      "meta_batch": 2,
+      "iterations": 500,
+      "weight_decay": 0.0
+    },
+    "fomaml": {
+      "outer_lr": 0.0001,
+      "inner_lr": 0.01,
+      "inner_lr_top": 0.0005,
+      "inner_steps": 5,
+      "meta_batch": 2,
+      "iterations": 1500,
+      "weight_decay": 0.0
+    },
+    "anil": {
+      "outer_lr": 1.3957195318267067e-05,
+      "inner_lr": 0.019875169057575522,
+      "inner_steps": 5,
+      "meta_batch": 4,
+      "iterations": 1000,
+      "weight_decay": 1e-05
+    }
+  },
+  "best": {
+    "linear_probe": {
+      "trial": 8,
+      "score": 0.6486666676402093,
+      "per_shot": {
+        "1": 0.5410666658480963,
+        "5": 0.7562666694323222
+      },
+      "default_score": 0.6428000017503896
+    },
+    "finetune": {
+      "trial": 0,
+      "score": 0.7270666650931041,
+      "per_shot": {
+        "1": 0.6181333351135254,
+        "5": 0.8359999950726827
+      },
+      "default_score": 0.7270666650931041
+    },
+    "supervised_base": {
+      "trial": 0,
+      "score": 0.7190666671593984,
+      "per_shot": {
+        "1": 0.6216000040372213,
+        "5": 0.8165333302815755
+      },
+      "default_score": 0.7190666671593984
+    },
+    "protonet_meta": {
+      "trial": 0,
+      "score": 0.6085333354274431,
+      "per_shot": {
+        "1": 0.50373333076636,
+        "5": 0.7133333400885264
+      },
+      "default_score": 0.6085333354274431
+    },
+    "maml": {
+      "trial": 4,
+      "score": 0.630000001937151,
+      "per_shot": {
+        "1": 0.5407999991377195,
+        "5": 0.7192000047365824
+      },
+      "default_score": 0.564000000456969
+    },
+    "fomaml": {
+      "trial": 0,
+      "score": 0.6302666699886322,
+      "per_shot": {
+        "1": 0.54400000055631,
+        "5": 0.7165333394209544
+      },
+      "default_score": 0.6302666699886322
+    },
+    "anil": {
+      "trial": 9,
+      "score": 0.6561333370705446,
+      "per_shot": {
+        "1": 0.5658666675289472,
+        "5": 0.7464000066121419
+      },
+      "default_score": 0.5820000026126703
+    }
+  },
+  "compute_seconds": {
+    "linear_probe": 973.3883061999222,
+    "finetune": 2422.5241038000677,
+    "supervised_base": 162.74639840004966,
+    "protonet_meta": 343.73543260002043,
+    "maml": 6101.922313800023,
+    "fomaml": 2420.7416872000904,
+    "anil": 3565.072435399925
+  },
+  "failed_trials": {
+    "linear_probe": 0,
+    "finetune": 0,
+    "supervised_base": 0,
+    "protonet_meta": 0,
+    "maml": 0,
+    "fomaml": 0,
+    "anil": 0
+  }
+}

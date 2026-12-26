@@ -1,0 +1,13 @@
+# CPU-friendly smoke test (~minutes): every method, 1 seed, few episodes/iterations.
+kind: fewshot
+name: fewshot_smoke
+dataset: mvtec_ad
+backbones: [resnet18_imagenet]
+methods: [protonet_frozen, linear_probe, finetune, supervised_base, protonet_meta, maml, fomaml, anil]
+n_way: [5]
+k_shot: [1, 5]
+n_query: 5
+episodes: 20
+seeds: [0]
+meta: {iterations: 20, val_every: 10, val_episodes: 10, supervised_epochs: 1, maml_inner_lr: 0.01, maml_inner_lr_top: 0.0005}
+finetune: {steps: [10], lr_top: [1.0e-4]}

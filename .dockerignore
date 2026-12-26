@@ -1,0 +1,17 @@
+.venv
+.git
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+artifacts
+logs
+*.db
+.env
+.docker-data
+tests
+docs
+notebooks
+results/tuning
+reports
+*.log
