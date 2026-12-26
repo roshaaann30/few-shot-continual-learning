@@ -233,6 +233,43 @@ def test_tuning_gives_every_method_the_same_budget_and_resumes(fake_mvtec: None)
     assert trial_params(cfg, "finetune")[0]["steps"] == 50
 
 
+def test_tuning_can_score_on_within_product_episodes(
+    fake_mvtec: None, monkeypatch: pytest.MonkeyPatch
+):
+    """Trials and checkpoints are scored on the endpoint's kind of episode when asked to."""
+    import fscl.experiments.fewshot as fewshot
+    from fscl.config import TuneConfig
+    from fscl.experiments.tune import run_tuning
+
+    seen: list[tuple[int, bool]] = []
+    original = fewshot.EpisodeSampler
+
+    def spy(labels, way, shot, n_query, seed, groups=None):
+        sampler = original(labels, way, shot, n_query, seed=seed, groups=groups)
+        for _ in range(5):
+            products = {groups[c] for c in sampler.sample().classes} if groups else {"a", "b"}
+            seen.append((way, len(products) == 1))
+        return original(labels, way, shot, n_query, seed=seed, groups=groups)
+
+    monkeypatch.setattr(fewshot, "EpisodeSampler", spy)
+    cfg = TuneConfig(
+        name="it_within",
+        backbone="resnet18_random",
+        resolution=32,
+        device="cpu",
+        methods=["linear_probe", "supervised_base"],
+        trials=1,
+        score_shots=[1],
+        score_within_way=4,
+        score_episodes=10,
+        n_query=2,
+        meta={"val_episodes": 10, "supervised_epochs": 1, "train_shot": 1, "val_within_way": 4},
+    )
+    summary = run_tuning(cfg)
+    assert not any(summary["failed_trials"].values())
+    assert len(seen) >= 15 and set(seen) == {(4, True)}
+
+
 def test_cross_domain_evaluation_reuses_the_fitted_models(
     fake_mvtec: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

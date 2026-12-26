@@ -11,8 +11,9 @@
 | `vits16_dino` | ViT-S/16 | ImageNet-1k self-supervised (DINO) | `dl.fbaipublicfiles.com/dino/dino_deitsmall16_pretrain` | 384-d |
 
 ResNets are split into a frozen trunk (stem to `layer3`, features cached as fp16) and a
-tunable `layer4`; batch-norm statistics stay frozen during adaptation. ViTs are used frozen
-only (4 GB GPU). Inputs are resized to 224 px and ImageNet-normalised.
+tunable `layer4`; batch-norm statistics stay frozen during adaptation. ViTs are split
+the same way: the last block, final norm and pooling are tunable, everything before is frozen and
+cached (4 GB GPU). Inputs are resized to 224 px and ImageNet-normalised.
 
 ## Artefacts trained here
 
@@ -38,7 +39,9 @@ episode. Models can be registered and versioned through the API (`POST /models`)
 ## Intended use and limitations
 
 * **Research artefacts**, produced to compare learning methods. They are not validated for
-  production inspection: no calibration, no open-set rejection, no robustness testing.
+  production inspection: no open-set rejection, no robustness testing. `/predict` probabilities use
+  a temperature fitted on validation categories (`results/calibration/`, ResNet-18 only), and
+  calibration on new products is poor (expected error 14–17 %, EXPERIMENTS.md §7.3).
 * Trained and evaluated on defect images only. They classify *which* defect a defective image
   shows; they do not detect whether an image is defective.
 * Images are downscaled to 224 px; very small defects in 700–1024 px MVTec images lose detail.

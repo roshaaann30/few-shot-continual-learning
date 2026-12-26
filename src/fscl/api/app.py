@@ -18,8 +18,10 @@ import hmac
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Annotated, Any
 
+import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -31,7 +33,7 @@ from fscl.data.registry import REGISTRY, DatasetError, load_dataset
 from fscl.db.models import DatasetRow, JobRow, MetricRow, ModelVersionRow, RunRow, StageRow
 from fscl.db.session import init_db, session_scope
 from fscl.utils import artifacts_dir
-from fscl.worker import configs_dir, reap_stale_jobs, start_embedded_worker
+from fscl.worker import JOB_KINDS, configs_dir, reap_stale_jobs, start_embedded_worker
 
 log = logging.getLogger(__name__)
 CONFIG_NAME = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -43,6 +45,14 @@ def get_session() -> Any:
 
 
 DB = Annotated[Session, Depends(get_session)]
+
+
+def _config_kind(path: Path) -> str | None:
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    return raw.get("kind") if isinstance(raw, dict) else None
 
 
 def require_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
@@ -121,7 +131,12 @@ def create_app() -> FastAPI:
     # ------------------------------------------------------------------ experiments
     @app.get("/experiments/configs")
     def list_configs() -> list[str]:
-        return sorted(p.stem for p in configs_dir().glob("*.yaml") if CONFIG_NAME.match(p.stem))
+        """Names of the configs that can run as jobs (tuning configs cannot)."""
+        return sorted(
+            p.stem
+            for p in configs_dir().glob("*.yaml")
+            if CONFIG_NAME.match(p.stem) and _config_kind(p) in JOB_KINDS
+        )
 
     @app.post("/experiments", status_code=202, dependencies=[Depends(require_key)])
     def start_experiment(req: JobRequest, db: DB) -> dict[str, Any]:
@@ -133,9 +148,11 @@ def create_app() -> FastAPI:
         from fscl.config import load_config
 
         try:
-            load_config(path)
+            cfg = load_config(path)
         except Exception as exc:
             raise HTTPException(422, f"invalid config: {exc}") from exc
+        if cfg.kind not in JOB_KINDS:
+            raise HTTPException(422, f"config kind {cfg.kind!r} cannot run as a job; use fscl run")
         if db.scalar(
             select(func.count()).select_from(JobRow).where(JobRow.status.in_(["queued", "running"]))
         ):

@@ -66,6 +66,8 @@ class MetaTrainConfig(_Strict):
     iterations: int = Field(1500, ge=1)
     val_every: int = Field(250, ge=1)
     val_episodes: int = Field(100, ge=10)
+    # Checkpoint selection on N-way episodes within one product (0 = mixed-product episodes).
+    val_within_way: int = Field(0, ge=0)
     train_shot: int = Field(5, ge=1)
     train_query: int = Field(3, ge=1)
     # Stop meta-training after this many validations without a new best (None = never).
@@ -196,6 +198,8 @@ class TuneConfig(_Strict):
     class_split: ClassSplitName = "default"  # tune on this split's validation products
     score_shots: list[int] = [1, 5]  # validation score = mean accuracy over these K
     score_way: int = Field(5, ge=2)
+    # Score trials on N-way episodes within one product (the study's endpoint); 0 = mixed.
+    score_within_way: int = Field(0, ge=0)
     score_episodes: int = Field(150, ge=10)
     n_query: int = Field(5, ge=1)
     meta: MetaTrainConfig = MetaTrainConfig()
@@ -208,6 +212,9 @@ class TuneConfig(_Strict):
         if empty:
             raise ValueError(f"methods without hyper-parameters cannot be tuned: {empty}")
         return v
+
+
+STRATEGY_PARAM_KEYS = ("steps", "lr_top", "lr_head", "ewc_lambda", "lwf_alpha")
 
 
 class ContinualConfig(_Strict):
@@ -237,6 +244,9 @@ class ContinualConfig(_Strict):
     memory_per_class: int = Field(2, ge=0)
     ewc_lambda: float = Field(100.0, ge=0)
     lwf_alpha: float = Field(1.0, ge=0)
+    # Per-strategy values of steps, lr_top, lr_head, ewc_lambda or lwf_alpha (also "joint"),
+    # e.g. from ``scripts/tune_continual_fair.py``; anything not given uses the shared value.
+    strategy_params: dict[str, dict[str, float]] = {}
     selector_sim_sequences: int = Field(30, ge=2)
     selector_margin: float = 0.0
     device: str = "auto"
@@ -249,8 +259,22 @@ class ContinualConfig(_Strict):
             raise ValueError(f"unknown strategies {bad}")
         return v
 
+    @field_validator("strategy_params")
+    @classmethod
+    def _strategy_params(cls, v: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+        for strat, kv in v.items():
+            if strat not in (*STRATEGIES, "joint"):
+                raise ValueError(f"strategy_params: unknown strategy {strat!r}")
+            if bad := set(kv) - set(STRATEGY_PARAM_KEYS):
+                raise ValueError(f"strategy_params[{strat}]: unknown keys {sorted(bad)}")
+            if any(x < 0 for x in kv.values()) or kv.get("steps", 1) < 1:
+                raise ValueError(f"strategy_params[{strat}]: values out of range")
+        return v
+
     @model_validator(mode="after")
     def _consistent(self) -> ContinualConfig:
+        if self.strategy_params and self.include_adaptive:
+            raise ValueError("the adaptive selector needs one shared setting for all strategies")
         if self.backbone not in BACKBONES or not self.backbone.startswith("resnet18"):
             raise ValueError("continual learning needs a tunable resnet18_* backbone")
         if self.protocol == "neu_cil" and self.dataset != "neu_cls":

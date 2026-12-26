@@ -41,6 +41,10 @@ def configs_dir() -> Path:
     return Path(os.environ.get("FSCL_CONFIGS_DIR", "configs"))
 
 
+# Config kinds that ``run_config`` can execute as a job. Tuning is run with ``fscl run``.
+JOB_KINDS = frozenset({"fewshot", "continual", "ssl"})
+
+
 def heartbeat_seconds() -> float:
     return float(os.environ.get("FSCL_WORKER_HEARTBEAT", "15"))
 

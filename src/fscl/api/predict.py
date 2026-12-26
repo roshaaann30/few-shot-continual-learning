@@ -29,6 +29,7 @@ from fscl.inference import (
     decode_upload,
     get_engine,
     max_upload_bytes,
+    validate_labels,
 )
 
 log = logging.getLogger(__name__)
@@ -117,6 +118,7 @@ def build_router(require_key: Any) -> APIRouter:
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         try:
+            validate_labels(labels, len(files))  # cheap checks before any decoding
             images = _decode_all(engine, files)
             model = engine.build_model(name, images, labels)
         except Exception as exc:
@@ -171,8 +173,6 @@ def build_router(require_key: Any) -> APIRouter:
         try:
             if len(query_files) > MAX_QUERIES:
                 raise InputError(f"at most {MAX_QUERIES} query images", 422)
-            from fscl.inference import validate_labels
-
             classes = validate_labels(support_labels, len(support_files))
             s_imgs = _decode_all(engine, support_files)
             q_imgs = _decode_all(engine, query_files)

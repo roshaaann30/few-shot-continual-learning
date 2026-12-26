@@ -135,7 +135,6 @@ class ContinualLearner:
         self.fisher: dict[str, torch.Tensor] = {}
         self.anchor: dict[str, torch.Tensor] = {}
         self.history: list[SessionLog] = []
-        self.gen = torch.Generator().manual_seed(seed)
 
     def __deepcopy__(self, memo: dict[int, object]) -> ContinualLearner:
         """Copy all learner state but *share* the read-only feature store (branching)."""
@@ -310,23 +309,34 @@ class ContinualLearner:
         return inv[logits.argmax(1).cpu().numpy()]
 
     def state(self) -> dict[str, object]:
-        return {
-            "top": self.top.state_dict(),
-            "head": self.head.weight.detach().cpu(),
-            "class_map": dict(self.class_map),
-            "buffer": dict(self.buffer.items),
-            "fisher": self.fisher,
-            "anchor": self.anchor,
-            "history": [vars(h) for h in self.history],
-        }
+        """Everything needed to continue exactly, as an independent copy.
+
+        Includes the replay buffer's random state: without it a restored learner draws other
+        exemplars than an uninterrupted one. Later training never changes a returned state.
+        """
+        return copy.deepcopy(
+            {
+                "top": self.top.state_dict(),
+                "head": self.head.weight.detach().cpu(),
+                "class_map": self.class_map,
+                "buffer": self.buffer.items,
+                "buffer_rng": self.buffer.rng.bit_generator.state,
+                "fisher": self.fisher,
+                "anchor": self.anchor,
+                "history": [vars(h) for h in self.history],
+            }
+        )
 
     def load_state(self, state: dict[str, object]) -> None:
+        state = copy.deepcopy(state)  # several learners may be restored from one state
         self.top.load_state_dict(state["top"])  # type: ignore[arg-type]
         w = state["head"]
         assert isinstance(w, torch.Tensor)
         self.head.weight = nn.Parameter(w.to(self.device))
         self.class_map = dict(state["class_map"])  # type: ignore[call-overload]
         self.buffer.items = dict(state["buffer"])  # type: ignore[call-overload]
+        if "buffer_rng" in state:  # absent in states saved before it was recorded
+            self.buffer.rng.bit_generator.state = state["buffer_rng"]  # type: ignore[assignment]
         self.fisher = state["fisher"]  # type: ignore[assignment]
         self.anchor = state["anchor"]  # type: ignore[assignment]
         self.history = [SessionLog(**h) for h in state["history"]]  # type: ignore[attr-defined]

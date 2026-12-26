@@ -91,7 +91,8 @@ def _metric_rows(rec: dict[str, Any]) -> list[MetricRow]:
         for key, v in m.items():
             if isinstance(v, int | float):
                 rows.append(MetricRow(method=rec["kind"], setting="all", key=key, value=float(v)))
-    return [r for r in rows if r.value == r.value]  # drop NaN
+    # Undefined metrics are NaN in memory and null in a JSON record; neither is a value.
+    return [r for r in rows if _num(r.value) is not None]
 
 
 def _num(v: Any) -> float | None:

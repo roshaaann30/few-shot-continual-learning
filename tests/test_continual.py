@@ -150,6 +150,25 @@ def test_all_strategies_run_and_state_roundtrip():
         learner.learn_session(sessions[0].train_idx, sessions[0].train_y, "magic")
 
 
+@pytest.mark.parametrize("strategy", ["replay", "replay_ewc"])
+def test_restored_learner_continues_exactly_like_an_uninterrupted_one(strategy: str):
+    """Regression: the replay RNG was not saved, so a resumed learner drew other exemplars."""
+    x, _, sessions = _setup()
+    cfg = CLConfig(steps=10, memory_per_class=3, replay_batch=2)
+    learner = _learner(x, cfg)
+    for s in sessions[:2]:
+        learner.learn_session(s.train_idx, s.train_y, strategy)
+    snapshot = learner.state()  # must stay valid while the original keeps training
+    last = sessions[2]
+    learner.learn_session(last.train_idx, last.train_y, strategy)
+    resumed = _learner(x, cfg, seed=99)
+    resumed.load_state(snapshot)
+    resumed.learn_session(last.train_idx, last.train_y, strategy)
+    assert torch.equal(resumed.head.weight, learner.head.weight)
+    for a, b in zip(resumed.top.parameters(), learner.top.parameters(), strict=True):
+        assert torch.equal(a, b)
+
+
 def test_session_features_and_branching():
     x, y, sessions = _setup()
     learner = _learner(x, CLConfig(steps=3, maintain_fisher=True))
@@ -192,3 +211,23 @@ def test_deepcopy_shares_feature_store_but_not_state():
     clone.learn_session(sessions[1].train_idx, sessions[1].train_y, "finetune")
     assert len(learner.class_map) == 2
     assert len(clone.class_map) == 4
+
+
+def test_strategy_params_override_only_their_own_strategy():
+    from pydantic import ValidationError
+
+    from fscl.config import ContinualConfig
+    from fscl.experiments.continual import _cl_config
+
+    cfg = ContinualConfig(
+        name="x", steps=30, lr_top=1e-4, strategy_params={"ewc": {"steps": 60, "ewc_lambda": 5.0}}
+    )
+    ewc = _cl_config(cfg, strategy="ewc")
+    assert (ewc.steps, ewc.ewc_lambda, ewc.lr_top) == (60, 5.0, 1e-4)
+    assert _cl_config(cfg, strategy="replay") == _cl_config(cfg)
+    assert _cl_config(cfg).steps == 30
+    for bad in ({"magic": {"steps": 1}}, {"ewc": {"typo": 1}}, {"ewc": {"steps": 0}}):
+        with pytest.raises(ValidationError):
+            ContinualConfig(name="x", strategy_params=bad)
+    with pytest.raises(ValidationError, match="shared setting"):
+        ContinualConfig(name="x", include_adaptive=True, strategy_params={"ewc": {"steps": 5}})

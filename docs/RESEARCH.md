@@ -94,6 +94,10 @@ bytes; label-efficiency AUC.
   p = 0.0625; the folds share base products. All 15 products come from one dataset.
 * NCP was not compared with other methods that use normal images (PatchProto, Liu et al.
   2024, MVREC).
+* The continual learners share a training budget (steps, `layer4` learning rate) chosen by the
+  accuracy of replay, which favours replay; few-shot baselines were tuned on mixed-product episodes
+  while NCP's λ was chosen on within-product ones, which favours NCP. A fairer re-tuning is planned
+  but not run (docs/FAIR_TUNING.md).
 * Meta-training uses 5-way 5-shot episodes only; other shot counts reuse that model.
 * The MVTec copy comes from a mirror (pinned revision, file count and bytes recorded),
   not from the official download.

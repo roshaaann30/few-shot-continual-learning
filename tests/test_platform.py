@@ -215,6 +215,34 @@ def test_job_lifecycle_reports_failure(client: TestClient):
     assert client.post("/experiments", json={"config": "tiny_continual"}).status_code == 202
 
 
+def test_configs_the_worker_cannot_run_are_rejected(client: TestClient, tmp_path: Path):
+    """Regression: a tuning config was queued (202) and then always failed in the worker."""
+    (tmp_path / "configs" / "tiny_tune.yaml").write_text(
+        "kind: tune\nname: tiny_tune\nmethods: [linear_probe]\n"
+    )
+    r = client.post("/experiments", json={"config": "tiny_tune"})
+    assert r.status_code == 422 and "tune" in r.json()["detail"]
+    assert "tiny_tune" not in client.get("/experiments/configs").json()
+    assert client.post("/experiments", json={"config": "tiny_continual"}).status_code == 202
+
+
+def test_undefined_metrics_are_dropped_on_ingest(client: TestClient):
+    """Regression: records store NaN as null, which violated NOT NULL on metrics.value."""
+    from fscl.db.models import MetricRow
+    from fscl.db.session import ingest_record, session_scope
+    from fscl.tracking import record_as_json
+
+    rec = _record()
+    rec.run_id = "with-undefined-metric"
+    undefined = {"mean": float("nan"), "ci95": None, "std": None, "n": 2}
+    rec.metrics["replay"]["fwt_probe"] = undefined
+    with session_scope() as s:
+        ingest_record(s, record_as_json(rec))
+    with session_scope() as s:
+        keys = {m.key for m in s.query(MetricRow).filter_by(run_id=rec.run_id)}
+    assert keys == {"final_acc", "forgetting"}
+
+
 def test_second_experiment_rejected_while_one_is_active(client: TestClient):
     """Only one queued/running job at a time: the GPU is a single shared resource."""
     from fscl.db.models import JobRow

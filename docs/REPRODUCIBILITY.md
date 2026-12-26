@@ -31,6 +31,7 @@ uv sync --all-groups          # exact versions from uv.lock
 ```bash
 uv run fscl data download mvtec_ad   # HF mirror, pinned revision; writes SOURCE.json
 uv run fscl data download neu_cls    # figshare; SHA-256 verified
+uv run fscl data download mvtec_ad_normal  # 50 defect-free images per product (NCP runs only)
 uv run fscl data stats mvtec_ad      # prints class counts and the dataset fingerprint
 ```
 
@@ -39,7 +40,7 @@ uv run fscl data stats mvtec_ad      # prints class counts and the dataset finge
 | MVTec AD (defect images only, 73 classes, 1258 images) | fingerprint `98dc36e7c900abc3`, mirror revision `c75b39616f84db43677bcc8228caaafaf5096d7f` |
 | NEU-CLS (6 × 300) | archive SHA-256 `df3f85c2826ac2f3b9fa1a9bc750781a80775c9fba00f7b8bc86138bfb4b1e94` |
 
-The fingerprint hashes the sorted (path, label) list. It is stored in every run record and in
+The fingerprint hashes the sorted (path, file size, label) list, not the image content. It is stored in every run record and in
 the `datasets` table; a mismatch means a different dataset version, not the reported one.
 
 ## 3. Determinism
@@ -73,7 +74,7 @@ Novel categories (leather, metal_nut, screw, zipper) and NEU-CLS are used only f
 ## 5. Re-running everything
 
 ```bash
-bash scripts/run_all.sh        # ~5-6 h on an RTX 2050; logs in logs/<config>.log
+bash scripts/run_all.sh        # the first studies, ~5 h on an RTX 2050; logs in logs/<config>.log
 uv run fscl report --out docs/figures   # rebuilds docs/figures/*.png and RESULTS.md
 ```
 
@@ -105,6 +106,14 @@ uv run python scripts/ncp_calibration.py    # after the ncp_* runs (GPU, about 1
 uv run python scripts/analyze_prereg.py     # -> results/analysis/prereg/ (reads calibration.json)
 uv run python scripts/plot_prereg.py        # -> docs/figures/prereg/, checkpoint_selection.csv
 ```
+
+The fair-tuning follow-up (docs/FAIR_TUNING.md) has not been completed; `bash scripts/run_fair.sh`
+runs or resumes it.
+
+**Commit ids.** Run records made before 2026-12-26 name commits of the project's original
+repository, `roshaaann30/few-shot-continual-learning-2`. This repository starts from a single
+commit with the same files, so those ids, and the commit that timestamps PREREGISTRATION.md, can
+only be checked there.
 
 ## 6. What is and is not verified
 

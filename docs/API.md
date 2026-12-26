@@ -49,8 +49,8 @@ configured (401 otherwise; compared in constant time). The schema is managed wit
 | GET | `/health` | liveness | |
 | GET | `/datasets` | registered datasets with fingerprint and statistics | |
 | POST 🔒 | `/datasets/{name}/register` | validate a registry dataset on disk and record it | 404 unknown name, 409 invalid data |
-| GET | `/experiments/configs` | available config names | |
-| POST 🔒 | `/experiments` `{"config": "continual_smoke"}` | queue a background run → `202 {job_id}` | 404, 409 busy, 422 bad name/config |
+| GET | `/experiments/configs` | configs that can run as jobs (not tuning configs) | |
+| POST 🔒 | `/experiments` `{"config": "continual_smoke"}` | queue a background run → `202 {job_id}` | 404, 409 busy, 422 bad name/config, or a tuning config |
 | GET | `/jobs/{job_id}` | job status (`queued`/`running`/`finished`/`failed`), run id, error, worker id, last heartbeat | 404 |
 | GET | `/runs?kind=&limit=` | runs, newest first (`limit` 1–500) | |
 | GET | `/runs/{run_id}` | run metadata, config, environment, git commit | 404 |

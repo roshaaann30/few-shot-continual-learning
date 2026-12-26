@@ -130,7 +130,8 @@ def run_tuning(cfg: TuneConfig) -> dict[str, Any]:
         raise ValueError(f"backbone {cfg.backbone} has no tunable layers")
     split = resolve_class_split(p.ds, cfg.class_split)
     pools = make_pools(p, split, device, AugmentConfig())
-    way = min(cfg.score_way, len(np.unique(pools.val_y)))
+    within = cfg.score_within_way > 0
+    way = cfg.score_within_way if within else min(cfg.score_way, len(np.unique(pools.val_y)))
 
     out_dir = tuning_dir(cfg.name)
     long_path(out_dir).mkdir(parents=True, exist_ok=True)
@@ -157,6 +158,7 @@ def run_tuning(cfg: TuneConfig) -> dict[str, Any]:
                         cfg.n_query,
                         cfg.score_episodes,
                         30_000 + cfg.seed,
+                        within_product=within,
                     )
                     for k in cfg.score_shots
                 }

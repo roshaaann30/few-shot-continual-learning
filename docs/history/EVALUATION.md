@@ -1,6 +1,6 @@
 # Technical Evaluation — Few-Shot & Continual Learning Intelligence System
 
-> **Superseded** by [docs/EVALUATION_2026-12-20.md](docs/EVALUATION_2026-12-20.md). Kept as the
+> **Superseded** by [EVALUATION_2026-12-20.md](EVALUATION_2026-12-20.md). Kept as the
 > 2026-12-16 record; its scores describe the project before the 10-seed, tuning, augmentation
 > and DINO studies.
 

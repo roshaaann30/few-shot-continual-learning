@@ -505,6 +505,13 @@ Holm p = 0.042). Everything else is "not detected", including these, which matte
 * Fine-tuning on DINO is ahead of prototypes in 5/5 folds (+4.8) but two folds carry most of it
   (interval −1.4 to +11.1).
 
+**NCP against a linear probe** (post hoc: not registered, uncorrected, added after an audit on
+2026-12-26). On the endpoint NCP is +1.0 pts on ResNet-18 (−0.02 to +2.1, 4/5 folds) and +1.5 on
+DINO (−0.1 to +3.0). Both intervals include zero, so NCP is **not shown to beat a linear
+probe**, a baseline that needs no defect-free images. The linear probe was also tuned on
+mixed-product episodes while NCP's λ was chosen on within-product ones, which favours NCP;
+[docs/FAIR_TUNING.md](docs/FAIR_TUNING.md) is a plan to remove this difference; it has not been run.
+
 **Calibration** (temperature fitted on base-class episodes only): NCP's expected calibration
 error is not detectably different (14.4 vs 14.7 % on ResNet-18, 13.6 vs 16.7 % on DINO; Holm
 p = 1.0 for both). All four are poorly calibrated on new products. Negative log-likelihood,

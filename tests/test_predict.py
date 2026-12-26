@@ -90,6 +90,20 @@ def test_build_model_and_predict_schema(api: TestClient):
     assert [x["model_id"] for x in api.get("/prototype-models").json()] == [m["model_id"]]
 
 
+def test_support_set_is_validated_before_any_image_is_decoded(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Regression: every upload was decoded before a bad label count was rejected."""
+    import fscl.api.predict as predict
+
+    decoded: list[int] = []
+    monkeypatch.setattr(predict, "decode_upload", lambda *a, **k: decoded.append(1))
+    files, _ = _support()
+    r = api.post("/prototype-models", files=files, data={"labels": ["red"]})
+    assert r.status_code == 422
+    assert decoded == []
+
+
 def test_model_persists_across_server_restarts(api: TestClient):
     m = _model(api)
     reset_engine()  # a new process: the engine cache is empty, the file remains

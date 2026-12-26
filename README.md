@@ -21,10 +21,14 @@ Full tables, significance tests and caveats: **[EXPERIMENTS.md](EXPERIMENTS.md)*
   plain prototypes at telling apart defects *within* a product: +2.9 points on ResNet-18 and
   +4.1 on DINO (5/5 folds each, Holm p = 0.011), with no training and no extra cost per
   episode. They are *worse* when a task mixes products (−7.5 and −3.0 points at 1 shot, 5/5
-  folds), and fine-tuning is still ahead on ResNet-18. Using normal images for this task is
+  folds), and fine-tuning is still ahead on ResNet-18. Against a **linear probe** the gain is
+  small and not established (+1.0 and +1.5 points, both intervals include zero). Using normal images for this task is
   not new; see [EXPERIMENTS.md §7](EXPERIMENTS.md) for limits and prior work.
 * **Fine-tuning beats prototypes on new products** (+5.8 points over the five splits, Holm
-  p = 0.006); meta-trained ProtoNet is worse than plain prototypes (−1.2, p = 0.037).
+  p = 0.006).
+* **ProtoNet meta-training did not help.** ProtoNet is 1.2 points below plain prototypes
+  (p = 0.037), but validation kept the *untrained* weights in 22 of 25 runs, so this mostly
+  compares Euclidean with cosine distance, not trained with untrained features.
 * **Representation matters most.** On within-product 4-way 5-shot episodes (distinguishing
   defect types of the same product), frozen features score 42 % from a random network,
   54 % from ImageNet ResNet-18 and 66 % from self-supervised DINO ViT-S/16. DINO beats
@@ -88,10 +92,12 @@ uv sync --all-groups
 
 uv run fscl data download mvtec_ad          # ~1.1 GB, pinned mirror revision
 uv run fscl data download neu_cls
+uv run fscl data download mvtec_ad_normal   # ~0.75 GB, defect-free images, fold study only
 uv run pytest -m "not gpu and not data"     # unit + integration tests, CPU, ~6 min
 
 uv run fscl run configs/continual_smoke.yaml   # minutes; exercises the whole pipeline
-bash scripts/run_all.sh                        # every reported experiment (~8 h, RTX 2050)
+bash scripts/run_all.sh                        # the first studies (~5 h, RTX 2050)
+bash scripts/run_mission.sh                    # tuned 10-seed studies (resumable)
 bash scripts/run_folds.sh                      # pre-registered fold study (~3 GPU days, resumable)
 uv run fscl report --out docs/figures          # figures + docs/figures/RESULTS.md
 

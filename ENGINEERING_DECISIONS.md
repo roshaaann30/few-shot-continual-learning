@@ -132,7 +132,7 @@ the honest early-stopping choice) and report the consequence: H6 effectively tes
 checkpoint (EXPERIMENTS.md §5).
 
 ## D20. One active job is a database constraint; interrupted jobs fail on startup
-Found by stress-testing the API (EVALUATION.md): three simultaneous `POST /experiments` were
+Found by stress-testing the API (docs/history/EVALUATION.md): three simultaneous `POST /experiments` were
 all accepted, because "nothing is active" was checked before inserting (a race), and a crash
 mid-job left the job `running` for ever, so every later submission got 409. Now `jobs.active`
 is 1 for the queued/running job and NULL otherwise, under a unique constraint (any number of

@@ -121,6 +121,7 @@ class Pools:
     val_y: np.ndarray
     novel: FeatureBank
     novel_y: np.ndarray
+    groups: dict[int, str] = field(default_factory=dict)  # class label -> product
 
     @property
     def augmented(self) -> bool:
@@ -138,7 +139,8 @@ def make_pools(p: Prepared, split: Any, device: torch.device, augment: AugmentCo
     for part in ("base", "val", "novel"):
         idx = _pool_idx(p, getattr(split, part))
         banks[part] = (FeatureBank.from_views(all_views, idx, device), p.labels[idx])
-    return Pools(*banks["base"], *banks["val"], *banks["novel"])
+    groups = {i: c.split("/", 1)[0] for i, c in enumerate(p.class_names)}
+    return Pools(*banks["base"], *banks["val"], *banks["novel"], groups=groups)
 
 
 def default_params(meta: MetaTrainConfig, ft: FineTuneGrid | None = None) -> dict[str, dict]:
@@ -257,9 +259,11 @@ def val_accuracy(
     n_query: int,
     episodes: int,
     sampler_seed: int,
+    within_product: bool = False,
 ) -> float:
     """Mean accuracy on validation-category episodes (never novel classes)."""
-    sampler = EpisodeSampler(pools.val_y, way, shot, n_query, seed=sampler_seed)
+    groups = pools.groups if within_product else None
+    sampler = EpisodeSampler(pools.val_y, way, shot, n_query, seed=sampler_seed, groups=groups)
     return float(np.mean(episodic_accuracy(make(pools.val), sampler, episodes)))
 
 
@@ -436,7 +440,14 @@ def fit_method(
 
     def validator(make: PredictorFactory, shot: int) -> Callable[[], float]:
         return lambda: val_accuracy(
-            make, pools, val_way, shot, meta.train_query, meta.val_episodes, 10_000 + seed
+            make,
+            pools,
+            meta.val_within_way or val_way,
+            shot,
+            meta.train_query,
+            meta.val_episodes,
+            10_000 + seed,
+            within_product=meta.val_within_way > 0,
         )
 
     if method in ncp.NCP_METHODS:

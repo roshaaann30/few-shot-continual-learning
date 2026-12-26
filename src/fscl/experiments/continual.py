@@ -47,14 +47,18 @@ log = logging.getLogger(__name__)
 RAW_IMAGE_BYTES = 3 * 224 * 224  # uint8 exemplar storage cost used for memory accounting
 
 
-def _cl_config(cfg: ContinualConfig, maintain_fisher: bool = False) -> CLConfig:
+def _cl_config(
+    cfg: ContinualConfig, maintain_fisher: bool = False, strategy: str | None = None
+) -> CLConfig:
+    """Learner settings: the shared values, overridden by ``strategy_params[strategy]``."""
+    own = cfg.strategy_params.get(strategy, {}) if strategy else {}
     return CLConfig(
-        steps=cfg.steps,
-        lr_top=cfg.lr_top,
-        lr_head=cfg.lr_head,
+        steps=int(own.get("steps", cfg.steps)),
+        lr_top=own.get("lr_top", cfg.lr_top),
+        lr_head=own.get("lr_head", cfg.lr_head),
         memory_per_class=cfg.memory_per_class,
-        ewc_lambda=cfg.ewc_lambda,
-        lwf_alpha=cfg.lwf_alpha,
+        ewc_lambda=own.get("ewc_lambda", cfg.ewc_lambda),
+        lwf_alpha=own.get("lwf_alpha", cfg.lwf_alpha),
         maintain_fisher=maintain_fisher,
     )
 
@@ -225,7 +229,7 @@ def run_continual(cfg: ContinualConfig) -> RunRecord:
                     p.bb.feature_dim,
                     p.feats,
                     device,
-                    _cl_config(cfg),
+                    _cl_config(cfg, strategy=strat),
                     seed,
                 )
                 res = run_sequence(learner, sessions, _fixed(strat))
@@ -303,6 +307,7 @@ def _joint(
     T = len(sessions)
     R = np.full((T, T), np.nan)
     secs = []
+    jcfg = _cl_config(cfg, strategy="joint")
     for i in range(T):
         idx = np.concatenate([s.train_idx for s in sessions[: i + 1]])
         y = np.concatenate([s.train_y for s in sessions[: i + 1]])
@@ -311,11 +316,11 @@ def _joint(
             p.bb.feature_dim,
             p.feats,
             device,
-            _cl_config(cfg),
+            jcfg,
             seed,
             idx,
             y,
-            cfg.steps,
+            jcfg.steps,
             i + 1,
         )
         secs.append(res.adapt_seconds)
